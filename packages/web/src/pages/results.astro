@@ -197,13 +197,10 @@ const description = `SEP-41 conformance of ${CONFORMANCE_RUNS.length} testnet co
 		<section class="notes" id="native">
 			<h2>Native XLM, the asset that pays the fee</h2>
 			<p>
-				Transaction fees are paid in XLM, so on the XLM contract the
-				account that signs also pays the fee out of the balance being
-				measured. Where that fee cannot be separated from the movement a
-				check measures — <code>transfer</code>, <code>transfer_from</code>,
-				and their zero-amount and self variants — the tool withholds the
-				verdict instead of guessing. The calls did settle: each of those
-				cells links to its transaction.
+				The 0.5.1 CLI measured balances before and after each call.
+				For native XLM, the fee and the transfer affected the same balance.
+				The four transfer checks in these reports are UNVERIFIABLE for
+				that reason, and each links to its settled transaction.
 			</p>
 			<p>
 				The two failures are deliberate on the contract's side: the

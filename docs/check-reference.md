@@ -176,9 +176,9 @@ a zero transfer. Needs the holder's key and a distinct recipient; no
 minimum balance, since zero moves nothing even from an empty account.
 First of the four because it is the only one that cannot disturb what
 follows in any position: the amount is the thing that would move.
-On native XLM the holder also pays the transaction fee out of the balance
-being measured, so a holder that dropped is UNVERIFIABLE there rather than
-FAIL; a holder that rose, or a recipient that moved, still FAILs.
+On native XLM, balance changes come from the settled operation, which
+excludes transaction fees. Missing changes leave the corresponding balance
+UNVERIFIABLE. An observed wrong delta still produces FAIL.
 
 ### `sep41-transfer-self` — behavior
 
@@ -193,9 +193,8 @@ debit and *gains* a unit instead. The second is what
 (`1000 → 1001`). Needs the holder's key and at least one unit, or a
 refusal would mean "empty account" rather than anything about
 self-transfers. The recipient is the holder by construction, so
-`SPENDER_ADDRESS` is irrelevant. On native XLM a drop is UNVERIFIABLE for
-the same fee reason as the zero case; a gain still FAILs, since a fee
-cannot raise a balance.
+`SPENDER_ADDRESS` is irrelevant. Native XLM uses the same settled-operation
+evidence as the zero case.
 
 ### `sep41-transfer-negative-amount` — behavior
 
@@ -241,6 +240,8 @@ distinct, non-generated, non-issuer address, and a non-issuer holder needs
 a balance. Proves liveness only: it does not show the contract would refuse
 an unauthorized move.
 
+For native XLM, both balances are compared within the settled operation.
+
 ### `sep41-approve` — behavior
 
 Sets the allowance to exactly 1 (overwriting, per the spec) and asserts
@@ -255,6 +256,8 @@ Moves one unit holder → spender as the spender and asserts holder `-1`,
 recipient `+1`, allowance `-1` — the draw-down is the distinguishing
 requirement. Needs both keys. Establishes its own allowance when none
 suffices; consumes a standing one when it does (never overwrites it).
+On native XLM the balance deltas come from the settled operation. The
+allowance is still checked with before and after reads.
 
 ### `sep41-burn` — behavior
 

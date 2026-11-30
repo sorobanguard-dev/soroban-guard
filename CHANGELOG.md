@@ -15,6 +15,12 @@ log, not here.
 
 ## [Unreleased]
 
+### Fixed
+
+- Native XLM transfers, delegated transfers, zero transfers, and self-transfers
+  use the settled operation's balance changes. Network fees no longer obscure
+  their verdicts. Missing balance evidence remains UNVERIFIABLE.
+
 ## [0.5.1] — 2026-11-25
 
 ### Added

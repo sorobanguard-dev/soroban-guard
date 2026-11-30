@@ -29,6 +29,7 @@ import type { Sep41Context } from "../context.ts";
 import { submitCheckWrite } from "../write.ts";
 import { grantKey, submitApproval } from "./approve.ts";
 import { assertDeltas, writeEvidence } from "./delta.ts";
+import { assessNativeTransfer } from "./native-xlm.ts";
 import { type QuantityRead, readAllowance, readBalance } from "./quantity.ts";
 import {
 	type CheckMeta,
@@ -165,9 +166,7 @@ export const transferFromCheck = {
 				elapsed(),
 			);
 		}
-		// The baseline the delta below asserts against. Re-pointed after a
-		// setup submit lands: the approval is signed by the holder, so on a
-		// fee-asset the reads above predate a fee debit.
+		const native = isFeeAssetContract(ctx.contractId, ctx.networkPassphrase);
 		let holderBaseline = beforeOwner.amount;
 
 		// Setup, not assertion: the allowance has to exist before there is
@@ -224,25 +223,17 @@ export const transferFromCheck = {
 					setupEvidence(approval),
 				);
 			}
-			// The setup submit was signed by the holder, so on an asset that
-			// also pays the fee the baseline above predates a debit this
-			// check itself caused. Asserting the spend's delta against it
-			// would report the network's fee as the contract's doing — the
-			// same confound `paysFees` excuses, except here the fee came
-			// from setup rather than from the measured call, so the fix is
-			// a fresh baseline rather than an unreadable delta.
-			const refreshedOwner = await readBalance(ctx, owner.address);
-			const refreshedProblem = baselineProblem(refreshedOwner, elapsed);
-			if (refreshedProblem !== null) {
-				return refreshedProblem;
+			// Start the balance comparison after any setup approval.
+			if (!native) {
+				const refreshedOwner = await readBalance(ctx, owner.address);
+				if (refreshedOwner.kind !== "value") {
+					return (
+						baselineProblem(refreshedOwner, elapsed) ??
+						unverifiable("balances unreadable", elapsed())
+					);
+				}
+				holderBaseline = refreshedOwner.amount;
 			}
-			// Unreachable — baselineProblem returned above for every
-			// non-value kind — but it is what narrows the union for the
-			// assignment below, so it stays.
-			if (refreshedOwner.kind !== "value") {
-				return unverifiable("balances unreadable", elapsed());
-			}
-			holderBaseline = refreshedOwner.amount;
 		}
 
 		const beforeAllowance = await readAllowance(
@@ -348,6 +339,34 @@ export const transferFromCheck = {
 			);
 		}
 
+		if (native) {
+			const after = await readAllowance(
+				ctx,
+				owner.address,
+				spender.address,
+			).catch(
+				(error: unknown): QuantityRead => ({
+					kind: "no-answer",
+					detail: error instanceof Error ? error.message : String(error),
+				}),
+			);
+			return assessNativeTransfer(
+				transferFromMeta,
+				EXPECTED,
+				submitted,
+				[
+					{ label: "holder", address: owner.address, delta: -MOVE_AMOUNT },
+					{ label: "recipient", address: spender.address, delta: MOVE_AMOUNT },
+				],
+				elapsed(),
+				{
+					before: beforeAllowance.amount,
+					after,
+					delta: -MOVE_AMOUNT,
+				},
+			);
+		}
+
 		const settled = writeEvidence(submitted, before);
 		// The transfer has applied, so a failed after-read must not discard
 		// the hash: letting the throw reach the runner reports SKIPPED with
@@ -419,16 +438,7 @@ export const transferFromCheck = {
 			],
 			[
 				{ label: "holder", delta: -MOVE_AMOUNT },
-				// The spender signs and receives here, so when the measured
-				// asset is also the fee asset the credit arrives net of one.
-				// Gated like the holder flag in transfer: on any other token
-				// a short credit is the contract short-changing the
-				// recipient, not a fee.
-				{
-					label: "recipient",
-					delta: MOVE_AMOUNT,
-					paysFees: isFeeAssetContract(ctx.contractId, ctx.networkPassphrase),
-				},
+				{ label: "recipient", delta: MOVE_AMOUNT },
 				{ label: "allowance", delta: -MOVE_AMOUNT },
 			],
 			writeEvidence(submitted, before, {

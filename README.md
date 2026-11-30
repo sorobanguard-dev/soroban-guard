@@ -423,30 +423,14 @@ is a violation of the clause as written, not a variation the tool tolerates.
   the same run. See its [README](fixtures/vulnerable-token/README.md) and
   the 2026-09-27 entries in
   [docs/verification.md](docs/verification.md).
-* **Native XLM cannot reach exit 0, and that is not a defect in the
-  asset.** It is the obvious first contract to point this at, so the
-  outcome is worth knowing in advance. Two independent reasons:
-
-  `burn` and `burn_from` **FAIL**. The Stellar Asset Contract gates both on
-  `check_non_native`, so XLM cannot be burned through the token interface —
-  a deliberate policy gate, not an accident. SEP-41 declares both members
-  with no exemption in its text, so the clause is genuinely unmet and the
-  verdict stands; the report names the case rather than implying a defect
-  you can fix. See [issue #1](https://github.com/sorobanguard-dev/soroban-guard/issues/1).
-
-  `transfer`, `transfer_from`, `transfer-zero-amount` and `transfer-self`
-  report **UNVERIFIABLE**. Soroban fees are paid in XLM by the
-  transaction's source account, which on this contract is also a party
-  whose balance the check measures — so its delta carries the fee as well
-  as the call, and the two cannot be separated from one balance reading.
-  Withholding the verdict is the honest answer. It is withheld narrowly: a
-  fee only ever lowers the account that paid it, so a payer whose balance
-  rose, or any other party that moved, still fails. Before 0.4.4 the
-  zero-amount and self-transfer checks missed this and reported the fee as
-  a FAIL.
-
-  Every other check answers normally. A run against XLM is a fine way to
-  see the tool work; it is not a conformance claim about XLM.
+* **Native XLM fails both burn checks.** The Stellar Asset Contract
+  deliberately refuses `burn` and `burn_from` for XLM, while SEP-41
+  requires both methods. See [issue #1](https://github.com/sorobanguard-dev/soroban-guard/issues/1).
+  The four transfer checks use the settled operation's balance changes so
+  they can judge the movement separately from network fees. They report
+  UNVERIFIABLE when those changes are unavailable. The published 0.5.1 CLI
+  used balance reads for these checks, so its XLM report has four fee-related
+  UNVERIFIABLE rows.
 * SAC specifics the checks actually observe: `balance` and `allowance`
   against an address with no trustline trap with "trustline entry is
   missing", which is reported UNVERIFIABLE — no standing to ask — rather

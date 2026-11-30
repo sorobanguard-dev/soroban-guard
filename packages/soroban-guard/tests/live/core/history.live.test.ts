@@ -85,7 +85,7 @@ describe("lookupOutcome, on testnet", () => {
 				landed.txHash,
 				windowAround(landed.ledger, landed.createdAt),
 			),
-		).resolves.toEqual({
+		).resolves.toMatchObject({
 			kind: landed.status === "SUCCESS" ? "applied" : "failed",
 			ledger: landed.ledger,
 		});
@@ -131,7 +131,7 @@ describe("lookupOutcome, on testnet", () => {
 				inner,
 				windowAround(bumped.ledger, bumped.createdAt),
 			),
-		).resolves.toEqual({
+		).resolves.toMatchObject({
 			kind: bumped.status === "SUCCESS" ? "applied" : "failed",
 			ledger: bumped.ledger,
 		});

@@ -11,12 +11,16 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
 	lookupOutcome,
 	mayHaveExpired,
+	RESULT_META,
 	sendAndFollow,
 	simulateRead,
 	staleAnswer,
 	submitWrite,
 } from "../../../src/core/invoke.ts";
 import { ledgerResult, ledgerWithResults } from "../../fixtures/ledger.ts";
+import xlmReceipts from "../../fixtures/native-xlm-transfers.json" with {
+	type: "json",
+};
 import {
 	contractRefusal,
 	errorResponse,
@@ -56,6 +60,7 @@ const call = {
 type Seen = {
 	status: string;
 	ledger?: number;
+	resultMetaXdr?: xdr.TransactionMeta;
 	latestLedger?: unknown;
 	latestLedgerCloseTime?: unknown;
 	oldestLedger?: unknown;
@@ -591,6 +596,62 @@ describe("submitWrite, once sent", () => {
 				SETTLES,
 			),
 		).resolves.toEqual({ kind: "applied", txHash: HASH, ledger: 7 });
+	});
+
+	it("carries the settled operation metadata through submission", async () => {
+		built();
+		const resultMeta = xdr.TransactionMeta.fromXdr(
+			xlmReceipts["sep41-transfer"].resultMetaXdr,
+			"base64",
+		);
+		const server = network({
+			lookups: [{ ...SUCCESS, resultMetaXdr: resultMeta }],
+		});
+		const outcome = await submitWrite(server, call, Networks.TESTNET, SETTLES);
+		expect(outcome).toEqual({
+			kind: "applied",
+			txHash: HASH,
+			ledger: 7,
+			[RESULT_META]: resultMeta,
+		});
+		expect(JSON.parse(JSON.stringify(outcome))).toEqual({
+			kind: "applied",
+			txHash: HASH,
+			ledger: 7,
+		});
+	});
+
+	it("carries the matched transaction's metadata when recovering from history", async () => {
+		const resultMeta = xdr.TransactionMeta.fromXdr(
+			xlmReceipts["sep41-transfer"].resultMetaXdr,
+			"base64",
+		);
+		const landed = ledger(121, VALID_UNTIL - 50, [other(1), ours()]);
+		const { v2 } = landed.metadataXdr;
+		const server = network({
+			lookups: [PAST_WINDOW],
+			ledgers: (sequence) =>
+				sequence === 121
+					? {
+							...landed,
+							metadataXdr: {
+								...landed.metadataXdr,
+								v2: {
+									...v2,
+									txProcessing: v2.txProcessing.map((entry, index) => ({
+										...entry,
+										txApplyProcessing: index === 1 ? resultMeta : undefined,
+									})),
+								},
+							},
+						}
+					: absent(sequence),
+		});
+		await expect(lookupOutcome(server, HASH, WINDOW)).resolves.toEqual({
+			kind: "applied",
+			ledger: 121,
+			[RESULT_META]: resultMeta,
+		});
 	});
 
 	it("reports a ledger failure as settled, with the hash", async () => {

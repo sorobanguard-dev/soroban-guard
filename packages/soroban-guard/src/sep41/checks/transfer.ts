@@ -11,7 +11,7 @@
  * SEP-41 declares no `total_supply`, so a mint to a third party during the
  * transfer is invisible here by construction.
  *
- * The three observations — before, submit, after — are separate ledger
+ * For issued assets and WASM tokens, the before and after reads use separate ledger
  * states, and nothing can make them atomic: Soroban offers no snapshot read.
  * Other activity on either address between them shifts a balance the check
  * did not move, and the exact-delta assertion reads that as the contract
@@ -26,6 +26,7 @@ import type { CheckResult } from "../../core/types.ts";
 import type { Sep41Context } from "../context.ts";
 import { submitCheckWrite } from "../write.ts";
 import { assertDeltas, writeEvidence } from "./delta.ts";
+import { assessNativeTransfer } from "./native-xlm.ts";
 import { type QuantityRead, readBalance } from "./quantity.ts";
 import {
 	type CheckMeta,
@@ -220,6 +221,23 @@ export const transferCheck = {
 			};
 		}
 
+		if (isFeeAssetContract(ctx.contractId, ctx.networkPassphrase)) {
+			return assessNativeTransfer(
+				transferMeta,
+				EXPECTED,
+				submitted,
+				[
+					{ label: "holder", address: owner.address, delta: -TRANSFER_AMOUNT },
+					{
+						label: "recipient",
+						address: spender.address,
+						delta: TRANSFER_AMOUNT,
+					},
+				],
+				elapsed(),
+			);
+		}
+
 		// The transfer has applied, so a failed after-read must not discard
 		// the hash: letting the throw reach the runner reports SKIPPED with
 		// no evidence of a transfer that really happened.
@@ -285,18 +303,7 @@ export const transferCheck = {
 				},
 			],
 			[
-				// The holder signs this call, so it is also the transaction's
-				// source account. When the token under test is the asset fees
-				// are paid in — the native XLM SAC — its balance moves by the
-				// fee as well as by the transfer, and the difference is not
-				// something this check can attribute. Gated on the asset
-				// itself: on any other token the fee leaves this balance
-				// alone, and a shortfall is the contract's own doing.
-				{
-					label: "holder",
-					delta: -TRANSFER_AMOUNT,
-					paysFees: isFeeAssetContract(ctx.contractId, ctx.networkPassphrase),
-				},
+				{ label: "holder", delta: -TRANSFER_AMOUNT },
 				{ label: "recipient", delta: TRANSFER_AMOUNT },
 			],
 			writeEvidence(submitted, before, after),
