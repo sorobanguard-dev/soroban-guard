@@ -230,6 +230,7 @@ const description = `SEP-41 conformance of ${CONFORMANCE_RUNS.length} testnet co
 				need a trustline.
 			</p>
 			<pre><code>{`# Read-only run
+OWNER_SECRET= SPENDER_SECRET= \\
 OWNER_ADDRESS=$(stellar keys address owner) \\
 SPENDER_ADDRESS=$(stellar keys address spender) \\
   npx soroban-guard@${CONFORMANCE_VERSION} CDABMBRIDJKHHNYHEQLE3GEINB5EKHGW62SDEXEOKNPKUF2MEJQVYLV5
