@@ -1,10 +1,10 @@
 {
   "schema": "soroban-guard/report@1",
-  "toolVersion": "0.5.1",
+  "toolVersion": "0.6.0",
   "standard": "SEP-41",
   "contractId": "CDABMBRIDJKHHNYHEQLE3GEINB5EKHGW62SDEXEOKNPKUF2MEJQVYLV5",
   "rpcUrl": "https://soroban-testnet.stellar.org",
-  "ranAt": "2026-11-28T16:49:15.374Z",
+  "ranAt": "2026-11-30T18:15:25.409Z",
   "exitCode": 0,
   "summary": {
     "total": 16,
@@ -24,9 +24,9 @@
       "expected": "u32 decimal precision",
       "actual": "returned 7",
       "evidence": {
-        "ledger": 5972182
+        "ledger": 6007776
       },
-      "durationMs": 322
+      "durationMs": 312
     },
     {
       "id": "sep41-balance",
@@ -35,11 +35,11 @@
       "requirement": "required",
       "status": "PASS",
       "expected": "non-negative balance for the holder",
-      "actual": "balance is 99999999884",
+      "actual": "balance is 99999999880",
       "evidence": {
-        "ledger": 5972182
+        "ledger": 6007776
       },
-      "durationMs": 341
+      "durationMs": 318
     },
     {
       "id": "sep41-allowance",
@@ -50,7 +50,7 @@
       "expected": "non-negative allowance from owner to spender",
       "actual": "allowance is 0",
       "evidence": {
-        "ledger": 5972182
+        "ledger": 6007776
       },
       "durationMs": 311
     },
@@ -63,9 +63,9 @@
       "expected": "string token name",
       "actual": "name is \"Soroban Example Token\"",
       "evidence": {
-        "ledger": 5972182
+        "ledger": 6007776
       },
-      "durationMs": 323
+      "durationMs": 303
     },
     {
       "id": "sep41-symbol",
@@ -76,9 +76,9 @@
       "expected": "string token symbol",
       "actual": "symbol is \"SET\"",
       "evidence": {
-        "ledger": 5972182
+        "ledger": 6007776
       },
-      "durationMs": 335
+      "durationMs": 298
     },
     {
       "id": "sep41-transfer_from-unauthorized",
@@ -89,9 +89,9 @@
       "expected": "transfer_from refuses a spender with no allowance from the holder",
       "actual": "an unauthorized spend was refused",
       "evidence": {
-        "error": "HostError: Error(WasmVm, InvalidAction)\n\nEvent log (oldest first):\n   0: [Diagnostic Event] topics:[fn_call, c01606281a5473b70724164d9888687a451cd6f6a4325c8e535eaa174c22615c, transfer_from], data:[GBGGCUZZDRWDTOI246OIC52Y2PQHBU4EHTIJ6GXP5LS2IZWK6CNGHVZQ, GDMEI62DG7T56E2CRGHQBK66ZT73ITHV5VMNCUZUQLO53RHUAPVDGCDU, GBGGCUZZDRWDTOI246OIC52Y2PQHBU4EHTIJ6GXP5LS2IZWK6CNGHVZQ, 1]\n   1: [Diagnostic Event] contract:CDABMBRIDJKHHNYHEQLE3GEINB5EKHGW62SDEXEOKNPKUF2MEJQVYLV5, topics:[error, Error(WasmVm, InvalidAction)], data:[\"VM call trapped: UnreachableCodeReached\", transfer_from]"
+        "error": "HostError: Error(WasmVm, InvalidAction)\n\nEvent log (oldest first):\n   0: [Diagnostic Event] topics:[fn_call, c01606281a5473b70724164d9888687a451cd6f6a4325c8e535eaa174c22615c, transfer_from], data:[GBEUTDB6HH4HREN2Q5HYVYVHER4IU77MDAJ57NYSI4TEBNXXKNCK4PVV, GDMEI62DG7T56E2CRGHQBK66ZT73ITHV5VMNCUZUQLO53RHUAPVDGCDU, GBEUTDB6HH4HREN2Q5HYVYVHER4IU77MDAJ57NYSI4TEBNXXKNCK4PVV, 1]\n   1: [Diagnostic Event] contract:CDABMBRIDJKHHNYHEQLE3GEINB5EKHGW62SDEXEOKNPKUF2MEJQVYLV5, topics:[error, Error(WasmVm, InvalidAction)], data:[\"VM call trapped: UnreachableCodeReached\", transfer_from]"
       },
-      "durationMs": 1602
+      "durationMs": 1545
     },
     {
       "id": "sep41-transfer-zero-amount",
@@ -100,20 +100,20 @@
       "requirement": "required",
       "status": "PASS",
       "expected": "a transfer of zero leaves both balances unchanged",
-      "actual": "the call was accepted and both balances held, at 99999999884 and 0",
+      "actual": "the call was accepted and both balances held, at 99999999880 and 0",
       "evidence": {
         "before": {
-          "holder": "99999999884",
+          "holder": "99999999880",
           "recipient": "0"
         },
         "after": {
-          "holder": "99999999884",
+          "holder": "99999999880",
           "recipient": "0"
         },
-        "txHash": "e3aeec038161a36a0315da6db0bbc217179a447d6fda200237b55ee58d6484d4",
-        "ledger": 5972184
+        "txHash": "9af3baf5612f4de9012bf79fbaa48c2048f038ffaefb557f71bd79b15516f978",
+        "ledger": 6007778
       },
-      "durationMs": 7139
+      "durationMs": 7067
     },
     {
       "id": "sep41-transfer-self",
@@ -122,18 +122,18 @@
       "requirement": "required",
       "status": "PASS",
       "expected": "a transfer to oneself leaves the balance unchanged",
-      "actual": "the call was accepted and the balance held at 99999999884",
+      "actual": "the call was accepted and the balance held at 99999999880",
       "evidence": {
         "before": {
-          "holder": "99999999884"
+          "holder": "99999999880"
         },
         "after": {
-          "holder": "99999999884"
+          "holder": "99999999880"
         },
-        "txHash": "295b036631781fd73842e75d1a83431cde66f30f96d0470876e9e541744bc8b8",
-        "ledger": 5972185
+        "txHash": "a203512bd536301625a1522bf1a77a88007645747f7c3e498f5c6a9c151b288c",
+        "ledger": 6007779
       },
-      "durationMs": 4163
+      "durationMs": 6435
     },
     {
       "id": "sep41-transfer-negative-amount",
@@ -145,12 +145,12 @@
       "actual": "a transfer of -1 was refused",
       "evidence": {
         "before": {
-          "holder": "99999999884",
+          "holder": "99999999880",
           "recipient": "0"
         },
-        "error": "HostError: Error(WasmVm, InvalidAction)\n\nEvent log (oldest first):\n   0: [Diagnostic Event] topics:[fn_call, c01606281a5473b70724164d9888687a451cd6f6a4325c8e535eaa174c22615c, transfer], data:[GDMEI62DG7T56E2CRGHQBK66ZT73ITHV5VMNCUZUQLO53RHUAPVDGCDU, GBGGCUZZDRWDTOI246OIC52Y2PQHBU4EHTIJ6GXP5LS2IZWK6CNGHVZQ, -1]\n   1: [Diagnostic Event] contract:CDABMBRIDJKHHNYHEQLE3GEINB5EKHGW62SDEXEOKNPKUF2MEJQVYLV5, topics:[error, Error(WasmVm, InvalidAction)], data:[\"VM call trapped: UnreachableCodeReached\", transfer]"
+        "error": "HostError: Error(WasmVm, InvalidAction)\n\nEvent log (oldest first):\n   0: [Diagnostic Event] topics:[fn_call, c01606281a5473b70724164d9888687a451cd6f6a4325c8e535eaa174c22615c, transfer], data:[GDMEI62DG7T56E2CRGHQBK66ZT73ITHV5VMNCUZUQLO53RHUAPVDGCDU, GBEUTDB6HH4HREN2Q5HYVYVHER4IU77MDAJ57NYSI4TEBNXXKNCK4PVV, -1]\n   1: [Diagnostic Event] contract:CDABMBRIDJKHHNYHEQLE3GEINB5EKHGW62SDEXEOKNPKUF2MEJQVYLV5, topics:[error, Error(WasmVm, InvalidAction)], data:[\"VM call trapped: UnreachableCodeReached\", transfer]"
       },
-      "durationMs": 1261
+      "durationMs": 1219
     },
     {
       "id": "sep41-transfer-over-balance",
@@ -159,15 +159,15 @@
       "requirement": "required",
       "status": "PASS",
       "expected": "transfer refuses to move more than the holder's balance",
-      "actual": "a transfer of 99999999885 against a balance of 99999999884 was refused",
+      "actual": "a transfer of 99999999881 against a balance of 99999999880 was refused",
       "evidence": {
         "before": {
-          "holder": "99999999884",
+          "holder": "99999999880",
           "recipient": "0"
         },
-        "error": "HostError: Error(WasmVm, InvalidAction)\n\nEvent log (oldest first):\n   0: [Diagnostic Event] topics:[fn_call, c01606281a5473b70724164d9888687a451cd6f6a4325c8e535eaa174c22615c, transfer], data:[GDMEI62DG7T56E2CRGHQBK66ZT73ITHV5VMNCUZUQLO53RHUAPVDGCDU, GBGGCUZZDRWDTOI246OIC52Y2PQHBU4EHTIJ6GXP5LS2IZWK6CNGHVZQ, 99999999885]\n   1: [Diagnostic Event] contract:CDABMBRIDJKHHNYHEQLE3GEINB5EKHGW62SDEXEOKNPKUF2MEJQVYLV5, topics:[error, Error(WasmVm, InvalidAction)], data:[\"VM call trapped: UnreachableCodeReached\", transfer]"
+        "error": "HostError: Error(WasmVm, InvalidAction)\n\nEvent log (oldest first):\n   0: [Diagnostic Event] topics:[fn_call, c01606281a5473b70724164d9888687a451cd6f6a4325c8e535eaa174c22615c, transfer], data:[GDMEI62DG7T56E2CRGHQBK66ZT73ITHV5VMNCUZUQLO53RHUAPVDGCDU, GBEUTDB6HH4HREN2Q5HYVYVHER4IU77MDAJ57NYSI4TEBNXXKNCK4PVV, 99999999881]\n   1: [Diagnostic Event] contract:CDABMBRIDJKHHNYHEQLE3GEINB5EKHGW62SDEXEOKNPKUF2MEJQVYLV5, topics:[error, Error(WasmVm, InvalidAction)], data:[\"VM call trapped: UnreachableCodeReached\", transfer]"
       },
-      "durationMs": 1263
+      "durationMs": 1225
     },
     {
       "id": "sep41-transfer",
@@ -179,17 +179,17 @@
       "actual": "holder -1, recipient +1",
       "evidence": {
         "before": {
-          "holder": "99999999884",
+          "holder": "99999999880",
           "recipient": "0"
         },
         "after": {
-          "holder": "99999999883",
+          "holder": "99999999879",
           "recipient": "1"
         },
-        "txHash": "d08f77925df90df36714135c761779cf1f6ed22c6013fe50f9cb8f1aa90ccbbe",
-        "ledger": 5972187
+        "txHash": "b1fc3abe4eafd75799e982d3c6d6b906bda6acb593461b2d45d4da80129e0e4c",
+        "ledger": 6007781
       },
-      "durationMs": 7225
+      "durationMs": 6977
     },
     {
       "id": "sep41-approve",
@@ -206,11 +206,11 @@
         "after": {
           "allowance": "2"
         },
-        "txHash": "7197082a44a107b2f47d902fc761af235af08ca346b2b81c559892b3f9b3f245",
-        "ledger": 5972188,
-        "confirmTxHash": "6a558051e821fd94b415bc6fdd1a0824c44329c77f479feb0110a1e9e250f633"
+        "txHash": "7e5b678f875515e36482a792f2073a796849d99035b31e61db776e5d9dacbe04",
+        "ledger": 6007782,
+        "confirmTxHash": "6d3a720e6c4f446429559830223b90212074ef75d6251e3d2e87c3a67d154b46"
       },
-      "durationMs": 10372
+      "durationMs": 10220
     },
     {
       "id": "sep41-transfer_from",
@@ -222,19 +222,19 @@
       "actual": "holder -1, recipient +1, allowance -1",
       "evidence": {
         "before": {
-          "holder": "99999999883",
+          "holder": "99999999879",
           "recipient": "1",
           "allowance": "2"
         },
         "after": {
-          "holder": "99999999882",
+          "holder": "99999999878",
           "recipient": "2",
           "allowance": "1"
         },
-        "txHash": "da2da78376fab2b10d9cc2ca79a34cf4b769dad51220eddcd2a276cb2d8e7150",
-        "ledger": 5972190
+        "txHash": "b7014cf1802bd4cba7b04ac700578e7ddc914a550897bc936c5f494f859b5a4d",
+        "ledger": 6007785
       },
-      "durationMs": 5772
+      "durationMs": 10221
     },
     {
       "id": "sep41-burn",
@@ -246,15 +246,15 @@
       "actual": "holder -1",
       "evidence": {
         "before": {
-          "holder": "99999999882"
+          "holder": "99999999878"
         },
         "after": {
-          "holder": "99999999881"
+          "holder": "99999999877"
         },
-        "txHash": "1f344cc7e84c53b6c7432c1831dfcd4cd53a99ab6ee52f6d1039abc6a374cfdd",
-        "ledger": 5972191
+        "txHash": "755caf9967887e7e7b2cd75cc84087425bfb06d93292bb3205f8c838b59645da",
+        "ledger": 6007786
       },
-      "durationMs": 4289
+      "durationMs": 4130
     },
     {
       "id": "sep41-burn_from",
@@ -266,19 +266,19 @@
       "actual": "holder -1, spender 0, allowance -1",
       "evidence": {
         "before": {
-          "holder": "99999999881",
+          "holder": "99999999877",
           "spender": "2",
           "allowance": "1"
         },
         "after": {
-          "holder": "99999999880",
+          "holder": "99999999876",
           "spender": "2",
           "allowance": "0"
         },
-        "txHash": "975875fb9e4b5599bbdf373832705569365042e15bd159e34fe509b96d7447dd",
-        "ledger": 5972192
+        "txHash": "38ddc9a83517a5891cd42b4aa5fe24909e6b69f1df4ab5e0c9bc94472ee8cf04",
+        "ledger": 6007788
       },
-      "durationMs": 5888
+      "durationMs": 10412
     },
     {
       "id": "sep41-transfer_from-expired",
@@ -287,18 +287,18 @@
       "requirement": "required",
       "status": "PASS",
       "expected": "transfer_from refuses a spend against an allowance whose live_until_ledger has passed",
-      "actual": "a spend against an allowance that expired at ledger 5972198 was refused at ledger 5972199, in which the holder held 99999999880 and the recipient could receive",
+      "actual": "a spend against an allowance that expired at ledger 6007794 was refused at ledger 6007795, in which the holder held 99999999876 and the recipient could receive",
       "evidence": {
         "before": {
           "granted": "1",
           "allowance": "0",
-          "holder": "99999999880",
+          "holder": "99999999876",
           "recipient": "2"
         },
-        "ledger": 5972199,
-        "error": "HostError: Error(WasmVm, InvalidAction)\n\nEvent log (oldest first):\n   0: [Diagnostic Event] topics:[fn_call, c01606281a5473b70724164d9888687a451cd6f6a4325c8e535eaa174c22615c, transfer_from], data:[GBGGCUZZDRWDTOI246OIC52Y2PQHBU4EHTIJ6GXP5LS2IZWK6CNGHVZQ, GDMEI62DG7T56E2CRGHQBK66ZT73ITHV5VMNCUZUQLO53RHUAPVDGCDU, GBGGCUZZDRWDTOI246OIC52Y2PQHBU4EHTIJ6GXP5LS2IZWK6CNGHVZQ, 1]\n   1: [Diagnostic Event] contract:CDABMBRIDJKHHNYHEQLE3GEINB5EKHGW62SDEXEOKNPKUF2MEJQVYLV5, topics:[error, Error(WasmVm, InvalidAction)], data:[\"VM call trapped: UnreachableCodeReached\", transfer_from]"
+        "ledger": 6007795,
+        "error": "HostError: Error(WasmVm, InvalidAction)\n\nEvent log (oldest first):\n   0: [Diagnostic Event] topics:[fn_call, c01606281a5473b70724164d9888687a451cd6f6a4325c8e535eaa174c22615c, transfer_from], data:[GBEUTDB6HH4HREN2Q5HYVYVHER4IU77MDAJ57NYSI4TEBNXXKNCK4PVV, GDMEI62DG7T56E2CRGHQBK66ZT73ITHV5VMNCUZUQLO53RHUAPVDGCDU, GBEUTDB6HH4HREN2Q5HYVYVHER4IU77MDAJ57NYSI4TEBNXXKNCK4PVV, 1]\n   1: [Diagnostic Event] contract:CDABMBRIDJKHHNYHEQLE3GEINB5EKHGW62SDEXEOKNPKUF2MEJQVYLV5, topics:[error, Error(WasmVm, InvalidAction)], data:[\"VM call trapped: UnreachableCodeReached\", transfer_from]"
       },
-      "durationMs": 37251
+      "durationMs": 36470
     }
   ]
 }

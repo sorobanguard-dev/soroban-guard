@@ -1,10 +1,10 @@
 {
   "schema": "soroban-guard/report@1",
-  "toolVersion": "0.5.1",
+  "toolVersion": "0.6.0",
   "standard": "SEP-41",
   "contractId": "CARQGEM3RDSWA2SRZDL6LDBOEQWQHS74BOL5V62QXIGMOBIMIX5YTYYN",
   "rpcUrl": "https://soroban-testnet.stellar.org",
-  "ranAt": "2026-11-28T16:47:46.474Z",
+  "ranAt": "2026-11-30T18:13:53.030Z",
   "exitCode": 0,
   "summary": {
     "total": 16,
@@ -24,9 +24,9 @@
       "expected": "u32 decimal precision",
       "actual": "returned 7",
       "evidence": {
-        "ledger": 5972164
+        "ledger": 6007757
       },
-      "durationMs": 296
+      "durationMs": 306
     },
     {
       "id": "sep41-balance",
@@ -35,11 +35,11 @@
       "requirement": "required",
       "status": "PASS",
       "expected": "non-negative balance for the holder",
-      "actual": "balance is 898999740",
+      "actual": "balance is 898999728",
       "evidence": {
-        "ledger": 5972164
+        "ledger": 6007757
       },
-      "durationMs": 304
+      "durationMs": 305
     },
     {
       "id": "sep41-allowance",
@@ -50,9 +50,9 @@
       "expected": "non-negative allowance from owner to spender",
       "actual": "allowance is 0",
       "evidence": {
-        "ledger": 5972164
+        "ledger": 6007757
       },
-      "durationMs": 297
+      "durationMs": 305
     },
     {
       "id": "sep41-name",
@@ -63,9 +63,9 @@
       "expected": "string token name",
       "actual": "name is \"TEST:GAY3IYUGLOBCIFRCDULGBSR4VYREU4BITUAIYTUD64KN232LJBOHSUGY\"",
       "evidence": {
-        "ledger": 5972164
+        "ledger": 6007757
       },
-      "durationMs": 309
+      "durationMs": 299
     },
     {
       "id": "sep41-symbol",
@@ -76,9 +76,9 @@
       "expected": "string token symbol",
       "actual": "symbol is \"TEST\"",
       "evidence": {
-        "ledger": 5972164
+        "ledger": 6007757
       },
-      "durationMs": 301
+      "durationMs": 311
     },
     {
       "id": "sep41-transfer_from-unauthorized",
@@ -89,9 +89,9 @@
       "expected": "transfer_from refuses a spender with no allowance from the holder",
       "actual": "an unauthorized spend was refused",
       "evidence": {
-        "error": "HostError: Error(Contract, #9)\n\nEvent log (oldest first):\n   0: [Diagnostic Event] topics:[fn_call, 2303119b88e5606a51c8d7e58c2e242d03cbfc0b97dafb50ba0cc7050c45fb89, transfer_from], data:[GBGGCUZZDRWDTOI246OIC52Y2PQHBU4EHTIJ6GXP5LS2IZWK6CNGHVZQ, GDMEI62DG7T56E2CRGHQBK66ZT73ITHV5VMNCUZUQLO53RHUAPVDGCDU, GBGGCUZZDRWDTOI246OIC52Y2PQHBU4EHTIJ6GXP5LS2IZWK6CNGHVZQ, 1]\n   1: [Diagnostic Event] contract:CARQGEM3RDSWA2SRZDL6LDBOEQWQHS74BOL5V62QXIGMOBIMIX5YTYYN, topics:[error, Error(Contract, #9)], data:[\"not enough allowance to spend\", 0, 1]"
+        "error": "HostError: Error(Contract, #9)\n\nEvent log (oldest first):\n   0: [Diagnostic Event] topics:[fn_call, 2303119b88e5606a51c8d7e58c2e242d03cbfc0b97dafb50ba0cc7050c45fb89, transfer_from], data:[GBEUTDB6HH4HREN2Q5HYVYVHER4IU77MDAJ57NYSI4TEBNXXKNCK4PVV, GDMEI62DG7T56E2CRGHQBK66ZT73ITHV5VMNCUZUQLO53RHUAPVDGCDU, GBEUTDB6HH4HREN2Q5HYVYVHER4IU77MDAJ57NYSI4TEBNXXKNCK4PVV, 1]\n   1: [Diagnostic Event] contract:CARQGEM3RDSWA2SRZDL6LDBOEQWQHS74BOL5V62QXIGMOBIMIX5YTYYN, topics:[error, Error(Contract, #9)], data:[\"not enough allowance to spend\", 0, 1]"
       },
-      "durationMs": 1534
+      "durationMs": 1529
     },
     {
       "id": "sep41-transfer-zero-amount",
@@ -100,20 +100,20 @@
       "requirement": "required",
       "status": "PASS",
       "expected": "a transfer of zero leaves both balances unchanged",
-      "actual": "the call was accepted and both balances held, at 898999740 and 0",
+      "actual": "the call was accepted and both balances held, at 898999728 and 0",
       "evidence": {
         "before": {
-          "holder": "898999740",
+          "holder": "898999728",
           "recipient": "0"
         },
         "after": {
-          "holder": "898999740",
+          "holder": "898999728",
           "recipient": "0"
         },
-        "txHash": "641b28728a1f416488aead87f239c3e935d9268cab8d0905ba7f18b76456c8c8",
-        "ledger": 5972166
+        "txHash": "69d6308fd1291a54dc0a4a5f6ffb26a41d176c4df2c97001624b61b3e6d418e6",
+        "ledger": 6007759
       },
-      "durationMs": 6978
+      "durationMs": 4666
     },
     {
       "id": "sep41-transfer-self",
@@ -122,18 +122,18 @@
       "requirement": "required",
       "status": "PASS",
       "expected": "a transfer to oneself leaves the balance unchanged",
-      "actual": "the call was accepted and the balance held at 898999740",
+      "actual": "the call was accepted and the balance held at 898999728",
       "evidence": {
         "before": {
-          "holder": "898999740"
+          "holder": "898999728"
         },
         "after": {
-          "holder": "898999740"
+          "holder": "898999728"
         },
-        "txHash": "dfbca3cd18382d75041e085b5c565bf6169253d3a824d9ff6fce7f1337131e6f",
-        "ledger": 5972167
+        "txHash": "9dcddf2c2cb5571f47b227cab532b966d689652fbfeae73f3e3e8f9a8abe5a6b",
+        "ledger": 6007760
       },
-      "durationMs": 4101
+      "durationMs": 6359
     },
     {
       "id": "sep41-transfer-negative-amount",
@@ -145,12 +145,12 @@
       "actual": "a transfer of -1 was refused",
       "evidence": {
         "before": {
-          "holder": "898999740",
+          "holder": "898999728",
           "recipient": "0"
         },
-        "error": "HostError: Error(Contract, #8)\n\nEvent log (oldest first):\n   0: [Diagnostic Event] topics:[fn_call, 2303119b88e5606a51c8d7e58c2e242d03cbfc0b97dafb50ba0cc7050c45fb89, transfer], data:[GDMEI62DG7T56E2CRGHQBK66ZT73ITHV5VMNCUZUQLO53RHUAPVDGCDU, GBGGCUZZDRWDTOI246OIC52Y2PQHBU4EHTIJ6GXP5LS2IZWK6CNGHVZQ, -1]\n   1: [Diagnostic Event] contract:CARQGEM3RDSWA2SRZDL6LDBOEQWQHS74BOL5V62QXIGMOBIMIX5YTYYN, topics:[error, Error(Contract, #8)], data:[\"negative amount is not allowed\", -1]"
+        "error": "HostError: Error(Contract, #8)\n\nEvent log (oldest first):\n   0: [Diagnostic Event] topics:[fn_call, 2303119b88e5606a51c8d7e58c2e242d03cbfc0b97dafb50ba0cc7050c45fb89, transfer], data:[GDMEI62DG7T56E2CRGHQBK66ZT73ITHV5VMNCUZUQLO53RHUAPVDGCDU, GBEUTDB6HH4HREN2Q5HYVYVHER4IU77MDAJ57NYSI4TEBNXXKNCK4PVV, -1]\n   1: [Diagnostic Event] contract:CARQGEM3RDSWA2SRZDL6LDBOEQWQHS74BOL5V62QXIGMOBIMIX5YTYYN, topics:[error, Error(Contract, #8)], data:[\"negative amount is not allowed\", -1]"
       },
-      "durationMs": 1192
+      "durationMs": 1207
     },
     {
       "id": "sep41-transfer-over-balance",
@@ -159,15 +159,15 @@
       "requirement": "required",
       "status": "PASS",
       "expected": "transfer refuses to move more than the holder's balance",
-      "actual": "a transfer of 898999741 against a balance of 898999740 was refused",
+      "actual": "a transfer of 898999729 against a balance of 898999728 was refused",
       "evidence": {
         "before": {
-          "holder": "898999740",
+          "holder": "898999728",
           "recipient": "0"
         },
-        "error": "HostError: Error(Contract, #10)\n\nEvent log (oldest first):\n   0: [Diagnostic Event] topics:[fn_call, 2303119b88e5606a51c8d7e58c2e242d03cbfc0b97dafb50ba0cc7050c45fb89, transfer], data:[GDMEI62DG7T56E2CRGHQBK66ZT73ITHV5VMNCUZUQLO53RHUAPVDGCDU, GBGGCUZZDRWDTOI246OIC52Y2PQHBU4EHTIJ6GXP5LS2IZWK6CNGHVZQ, 898999741]\n   1: [Diagnostic Event] contract:CARQGEM3RDSWA2SRZDL6LDBOEQWQHS74BOL5V62QXIGMOBIMIX5YTYYN, topics:[error, Error(Contract, #10)], data:[\"resulting balance is not within the allowed range\", 0, -1, 9223372036854775807]"
+        "error": "HostError: Error(Contract, #10)\n\nEvent log (oldest first):\n   0: [Diagnostic Event] topics:[fn_call, 2303119b88e5606a51c8d7e58c2e242d03cbfc0b97dafb50ba0cc7050c45fb89, transfer], data:[GDMEI62DG7T56E2CRGHQBK66ZT73ITHV5VMNCUZUQLO53RHUAPVDGCDU, GBEUTDB6HH4HREN2Q5HYVYVHER4IU77MDAJ57NYSI4TEBNXXKNCK4PVV, 898999729]\n   1: [Diagnostic Event] contract:CARQGEM3RDSWA2SRZDL6LDBOEQWQHS74BOL5V62QXIGMOBIMIX5YTYYN, topics:[error, Error(Contract, #10)], data:[\"resulting balance is not within the allowed range\", 0, -1, 9223372036854775807]"
       },
-      "durationMs": 1199
+      "durationMs": 1213
     },
     {
       "id": "sep41-transfer",
@@ -179,17 +179,17 @@
       "actual": "holder -1, recipient +1",
       "evidence": {
         "before": {
-          "holder": "898999740",
+          "holder": "898999728",
           "recipient": "0"
         },
         "after": {
-          "holder": "898999739",
+          "holder": "898999727",
           "recipient": "1"
         },
-        "txHash": "d0ae60588bc71e996ceeb0e30e6f1688b261a64b917b88cb7a03fc5b5ad8fbeb",
-        "ledger": 5972169
+        "txHash": "6b99ed4665c40405a23f67640b30d8f86878359d94b45f88cc9a1388edf1f6b0",
+        "ledger": 6007762
       },
-      "durationMs": 6968
+      "durationMs": 6969
     },
     {
       "id": "sep41-approve",
@@ -206,11 +206,11 @@
         "after": {
           "allowance": "2"
         },
-        "txHash": "775847b1c15f3f443532a403495056fa8eff3a44d858fdcad1a51264df017add",
-        "ledger": 5972170,
-        "confirmTxHash": "27fe59b56690a016423306c1159995128ce46cceeeb647c92a1a869aecb03f61"
+        "txHash": "b3e18cbd062babb09f880a298a47fc29cbdde842c9e0f0c8513f10320091e191",
+        "ledger": 6007763,
+        "confirmTxHash": "f3b35bb670c4b165258567ae5437bb38bb2e272d2f14ca5d6dfa9a479926df3e"
       },
-      "durationMs": 10144
+      "durationMs": 10180
     },
     {
       "id": "sep41-transfer_from",
@@ -222,19 +222,19 @@
       "actual": "holder -1, recipient +1, allowance -1",
       "evidence": {
         "before": {
-          "holder": "898999739",
+          "holder": "898999727",
           "recipient": "1",
           "allowance": "2"
         },
         "after": {
-          "holder": "898999738",
+          "holder": "898999726",
           "recipient": "2",
           "allowance": "1"
         },
-        "txHash": "276e1bb67dbd6b724153751ea40165c59e9925c5f088ba42f79a781275c37e87",
-        "ledger": 5972172
+        "txHash": "24c2834a13e16275c9dc49499d1d796a98fe80691013c3d352de842b495a415f",
+        "ledger": 6007765
       },
-      "durationMs": 5626
+      "durationMs": 5664
     },
     {
       "id": "sep41-burn",
@@ -246,15 +246,15 @@
       "actual": "holder -1",
       "evidence": {
         "before": {
-          "holder": "898999738"
+          "holder": "898999726"
         },
         "after": {
-          "holder": "898999737"
+          "holder": "898999725"
         },
-        "txHash": "1494c6f3ce23f4a5423455cb402dbea1b0e8fc153c2b0ed3f42734e5efeeeb2f",
-        "ledger": 5972173
+        "txHash": "5ba7d085eca3e7971d834e8c576bbd313f38f6fd45071a4282928c935d8d0c21",
+        "ledger": 6007767
       },
-      "durationMs": 4046
+      "durationMs": 8674
     },
     {
       "id": "sep41-burn_from",
@@ -266,19 +266,19 @@
       "actual": "holder -1, spender 0, allowance -1",
       "evidence": {
         "before": {
-          "holder": "898999737",
+          "holder": "898999725",
           "spender": "2",
           "allowance": "1"
         },
         "after": {
-          "holder": "898999736",
+          "holder": "898999724",
           "spender": "2",
           "allowance": "0"
         },
-        "txHash": "9fd03f7a953b2e33c0b057a7674e22969ed9c26839f1df3355c77c4aa225a82e",
-        "ledger": 5972174
+        "txHash": "a580e61b0144787cebe68fa16b29ecd45b25998217c3b49cb80a0418d521dcc4",
+        "ledger": 6007768
       },
-      "durationMs": 5579
+      "durationMs": 5778
     },
     {
       "id": "sep41-transfer_from-expired",
@@ -287,18 +287,18 @@
       "requirement": "required",
       "status": "PASS",
       "expected": "transfer_from refuses a spend against an allowance whose live_until_ledger has passed",
-      "actual": "a spend against an allowance that expired at ledger 5972180 was refused at ledger 5972181, in which the holder held 898999736 and the recipient could receive",
+      "actual": "a spend against an allowance that expired at ledger 6007774 was refused at ledger 6007775, in which the holder held 898999724 and the recipient could receive",
       "evidence": {
         "before": {
           "granted": "1",
           "allowance": "0",
-          "holder": "898999736",
+          "holder": "898999724",
           "recipient": "2"
         },
-        "ledger": 5972181,
-        "error": "HostError: Error(Contract, #9)\n\nEvent log (oldest first):\n   0: [Diagnostic Event] topics:[fn_call, 2303119b88e5606a51c8d7e58c2e242d03cbfc0b97dafb50ba0cc7050c45fb89, transfer_from], data:[GBGGCUZZDRWDTOI246OIC52Y2PQHBU4EHTIJ6GXP5LS2IZWK6CNGHVZQ, GDMEI62DG7T56E2CRGHQBK66ZT73ITHV5VMNCUZUQLO53RHUAPVDGCDU, GBGGCUZZDRWDTOI246OIC52Y2PQHBU4EHTIJ6GXP5LS2IZWK6CNGHVZQ, 1]\n   1: [Diagnostic Event] contract:CARQGEM3RDSWA2SRZDL6LDBOEQWQHS74BOL5V62QXIGMOBIMIX5YTYYN, topics:[error, Error(Contract, #9)], data:[\"not enough allowance to spend\", 0, 1]"
+        "ledger": 6007775,
+        "error": "HostError: Error(Contract, #9)\n\nEvent log (oldest first):\n   0: [Diagnostic Event] topics:[fn_call, 2303119b88e5606a51c8d7e58c2e242d03cbfc0b97dafb50ba0cc7050c45fb89, transfer_from], data:[GBEUTDB6HH4HREN2Q5HYVYVHER4IU77MDAJ57NYSI4TEBNXXKNCK4PVV, GDMEI62DG7T56E2CRGHQBK66ZT73ITHV5VMNCUZUQLO53RHUAPVDGCDU, GBEUTDB6HH4HREN2Q5HYVYVHER4IU77MDAJ57NYSI4TEBNXXKNCK4PVV, 1]\n   1: [Diagnostic Event] contract:CARQGEM3RDSWA2SRZDL6LDBOEQWQHS74BOL5V62QXIGMOBIMIX5YTYYN, topics:[error, Error(Contract, #9)], data:[\"not enough allowance to spend\", 0, 1]"
       },
-      "durationMs": 37920
+      "durationMs": 36412
     }
   ]
 }

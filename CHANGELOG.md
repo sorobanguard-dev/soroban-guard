@@ -15,6 +15,8 @@ log, not here.
 
 ## [Unreleased]
 
+## [0.6.0] — 2026-12-01
+
 ### Fixed
 
 - Native XLM transfers, delegated transfers, zero transfers, and self-transfers

@@ -31,9 +31,6 @@ export const CONFORMANCE_VERSION = (() => {
 	}
 	return versions.values().next().value as string;
 })();
-export const CONFORMANCE_NETWORK =
-	"Stellar testnet · soroban-testnet.stellar.org";
-
 /** The 16 check ids, in the CLI's run order. */
 export const RUN_ORDER: readonly string[] = [
 	"sep41-decimals",

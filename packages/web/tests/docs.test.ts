@@ -79,11 +79,12 @@ describe("blocks", () => {
 });
 
 describe("CHANGELOG.md", () => {
-	it("yields every tagged release, newest first", () => {
+	it("yields every numbered entry, newest first", () => {
 		const tagged = RELEASES.filter(
 			(release) => release.version !== "Unreleased",
 		);
 		expect(tagged.map((r) => r.version)).toEqual([
+			"0.6.0",
 			"0.5.1",
 			"0.5.0",
 			"0.4.5",
@@ -95,10 +96,10 @@ describe("CHANGELOG.md", () => {
 			"0.2.0",
 			"0.1.0",
 		]);
-		expect(latestRelease(RELEASES)?.version).toBe("0.5.1");
+		expect(latestRelease(RELEASES)?.version).toBe("0.6.0");
 	});
 
-	it("dates every shipped release and leaves Unreleased undated", () => {
+	it("dates every numbered entry and leaves Unreleased undated", () => {
 		for (const release of RELEASES) {
 			if (release.version === "Unreleased") {
 				expect(release.date).toBeUndefined();

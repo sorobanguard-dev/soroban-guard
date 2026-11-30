@@ -42,19 +42,8 @@ function formatDate(iso: string | undefined): string | undefined {
 		<header class="intro">
 			<h1>Changelog</h1>
 			<p>
-				Every release of the CLI, newest first. Versions follow SemVer; before
-				1.0, anything may change.
-				{
-					LATEST !== undefined && (
-						<>
-							{" "}The latest is on npm as{" "}
-							<a href={NPM_URL}>
-								<code>soroban-guard@{LATEST.version}</code>
-							</a>
-							.
-						</>
-					)
-				}
+				Changes to the CLI, newest first. See <a href={NPM_URL}>npm</a> for
+				published versions.
 			</p>
 		</header>
 
@@ -73,7 +62,7 @@ function formatDate(iso: string | undefined): string | undefined {
 									{formatDate(release.date)}
 								</time>
 							)}
-							{release === LATEST && <span class="latest">Latest</span>}
+							{release === LATEST && <span class="latest">Latest entry</span>}
 						</div>
 
 						<div class="entry">

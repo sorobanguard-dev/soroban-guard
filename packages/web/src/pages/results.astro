@@ -1,23 +1,18 @@
 ---
 import Masthead from "../components/Masthead.astro";
 import SiteFooter from "../components/SiteFooter.astro";
-import { checkAnchor, displayId } from "../data/check-id.ts";
 import { CHECK_REFERENCE } from "../data/check-reference.ts";
 import {
 	CONFORMANCE_DATE,
-	CONFORMANCE_NETWORK,
 	CONFORMANCE_RUNS,
 	CONFORMANCE_VERSION,
 	RUN_ORDER,
 	type Cell,
-	type ConformanceRun,
 } from "../data/conformance-table.ts";
-
-const EXPLORER_TX = "https://stellar.expert/explorer/testnet/tx/";
-import { STATUS_GLYPH } from "soroban-guard/src/core/types.ts";
-import type { CheckStatus } from "soroban-guard/src/core/types.ts";
+import { type CheckStatus, STATUS_GLYPH } from "soroban-guard/src/core/types.ts";
 import Base from "../layouts/Base.astro";
 
+const EXPLORER_TX = "https://stellar.expert/explorer/testnet/tx/";
 /**
  * A matrix of named contracts, read from committed CLI reports and bound to the rows of
  * check-reference so neither page can drift from the other: the reference
@@ -64,16 +59,24 @@ const SR_LABEL: Record<CheckStatus, string> = {
 	NOT_IMPLEMENTED: "not implemented",
 };
 
-const total = (runs: readonly ConformanceRun[]) =>
-	runs.reduce(
-		(acc, run) => ({
-			pass: acc.pass + run.pass,
-			fail: acc.fail + run.fail,
-			unverifiable: acc.unverifiable + run.unverifiable,
-		}),
-		{ pass: 0, fail: 0, unverifiable: 0 },
-	);
-const TOTAL = total(CONFORMANCE_RUNS);
+const statuses = Object.keys(SR_LABEL) as CheckStatus[];
+const summaries = CONFORMANCE_RUNS.map((run) => {
+	const cells = Object.values(run.cells);
+	return {
+		run,
+		total: cells.length,
+		counts: statuses.map((status) => ({
+			status,
+			count: cells.filter((cell) => cell.status === status).length,
+		})).filter(({ count }) => count > 0),
+	};
+});
+const findings = CONFORMANCE_RUNS.flatMap((run) =>
+	rows.flatMap((row) => {
+		const cell = run.cells[row.id] as Cell;
+		return cell.status === "PASS" ? [] : [{ run, row, cell }];
+	}),
+);
 
 const title = "Real-token results — soroban-guard";
 const description = `SEP-41 conformance of ${CONFORMANCE_RUNS.length} testnet contracts, checked by soroban-guard ${CONFORMANCE_VERSION} on ${CONFORMANCE_DATE}, with links to recorded transactions.`;
@@ -83,89 +86,138 @@ const description = `SEP-41 conformance of ${CONFORMANCE_RUNS.length} testnet co
 	title={title}
 	description={description}
 >
+	<a class="skip-link" href="#results">Skip to results</a>
 	<Masthead page="results" />
 
-	<main>
+	<main id="results" tabindex="-1">
 		<header class="intro">
+			<p class="eyebrow">Stellar Testnet · SEP-41</p>
 			<h1>Real-token results</h1>
 			<p>
-				Every verdict on this page is read from the report of an actual run:
-				<code>soroban-guard {CONFORMANCE_VERSION}</code> against
-				{" "}{CONFORMANCE_RUNS.length} live Stellar testnet contracts on
-				{" "}{CONFORMANCE_DATE}, with <code>--format json</code>. The
-				reports are committed with this page and the table is built from
-				them, so nothing here was copied by hand. Together:{" "}
-				<strong>{TOTAL.pass} pass · {TOTAL.fail} fail · {TOTAL.unverifiable} unverifiable</strong>.
+				Compare {RUN_ORDER.length} checks across {CONFORMANCE_RUNS.length}
+				{" "}token contracts. Download a report or open the recorded
+				transaction behind a verdict.
 			</p>
-			<p>
-				A linked verdict opens the transaction recorded for that check.
-			</p>
-			<p class="where">{CONFORMANCE_NETWORK}</p>
+			<div class="run-meta">
+				<span>Packed CLI <code translate="no">v{CONFORMANCE_VERSION}</code></span>
+				<span>{CONFORMANCE_DATE} UTC</span>
+				<a href="/run">Run your own check <span aria-hidden="true">→</span></a>
+			</div>
 		</header>
 
-		<section class="matrix-wrap" aria-label="Conformance matrix">
-			<table class="matrix">
-				<thead>
-					<tr>
-						<th scope="col" class="check-col">
-							<span class="th-label">Check</span>
-						</th>
+		<ul class="scorecards" aria-label="Contract summaries">
+			{summaries.map(({ run, total, counts }) => (
+				<li class="scorecard">
+					<div class="card-head">
+						<strong>{run.name.toUpperCase()}</strong>
+						<a href={`/reports/${run.name}.json`} download aria-label={`Download the ${run.name.toUpperCase()} JSON report`}>JSON <span aria-hidden="true">↓</span></a>
+					</div>
+					<div class="card-label">{run.label}</div>
+					<div class="score"><strong>{run.pass}</strong><span> / {total} passed</span></div>
+					<div class="score-bar" aria-hidden="true">
+						{counts.map(({ status, count }) => (
+							<span data-v={status} style={{ flexGrow: count }}></span>
+						))}
+					</div>
+					<div class="card-foot">
+						{counts.filter(({ status }) => status !== "PASS").map(({ status, count }) => (
+							<span class="count" data-v={status}>{count} {SR_LABEL[status]}</span>
+						))}
+						<code translate="no">exit {run.exitCode}</code>
+					</div>
+				</li>
+			))}
+		</ul>
+
+		{findings.length > 0 && (
+			<section class="findings" aria-labelledby="findings-title">
+				<h2 id="findings-title">Findings</h2>
+				<ul>
+					{findings.map(({ run, row, cell }) => (
+						<li>
+							<div class="finding-title">
+								<span class="count" data-v={cell.status}>{SR_LABEL[cell.status]}</span>
+								<span>{run.name.toUpperCase()}</span>
+								<a href={`/checks#${row.anchor}`}><code translate="no">{row.member}{row.qualifier ? ` · ${row.qualifier}` : ""}</code></a>
+							</div>
+							<p>{cell.actual}</p>
+							{cell.txHash !== undefined && <a href={`${EXPLORER_TX}${cell.txHash}`}>View transaction <span aria-hidden="true">↗</span></a>}
+						</li>
+					))}
+				</ul>
+			</section>
+		)}
+
+		<section class="comparison" aria-labelledby="matrix-title">
+			<div class="section-head">
+				<h2 id="matrix-title">Compare checks</h2>
+				<div class="legend" aria-label="Verdict key">
+					{statuses.filter((status) => summaries.some(({ counts }) => counts.some((count) => count.status === status))).map((status) => (
+						<span><span class="count" data-v={status} aria-hidden="true">{STATUS_GLYPH[status]}</span> {SR_LABEL[status]}</span>
+					))}
+				</div>
+			</div>
+			<div class="matrix-wrap" role="region" aria-labelledby="matrix-title" tabindex="0">
+				<table class="matrix">
+					<thead>
+						<tr>
+							<th scope="col" class="check-col">
+								<span class="th-label">Check</span>
+							</th>
+							{
+								CONFORMANCE_RUNS.map((run) => (
+									<th scope="col">
+										<span class="th-label">{run.name.toUpperCase()}</span>
+									</th>
+								))
+							}
+						</tr>
+					</thead>
+					<tbody>
 						{
-							CONFORMANCE_RUNS.map((run) => (
-								<th scope="col">
-									<span class="th-label">{run.label}</span>
-									<span class="th-tally" data-v={run.fail > 0 ? "FAIL" : undefined}>
-										{run.pass} pass{run.fail > 0 && <> · {run.fail} fail</>}
-									</span>
-								</th>
+							rows.map((row) => (
+								<tr>
+									<th scope="row" class="check-col">
+										<a href={`/checks#${row.anchor}`}>
+											<span class="member" translate="no">{row.member}</span>
+											{row.qualifier !== undefined && (
+												<span class="qual">{row.qualifier}</span>
+											)}
+										</a>
+									</th>
+									{CONFORMANCE_RUNS.map((run) => {
+										const cell = run.cells[row.id] as Cell;
+										const mark = (
+											<>
+												<span class="g" aria-hidden="true">
+													{STATUS_GLYPH[cell.status]}
+												</span>
+												<span class="sr-only">{SR_LABEL[cell.status]}</span>
+											</>
+										);
+										// A write links to the transaction it settled, so a
+										// verdict can be checked on the ledger, not taken on trust.
+										return (
+											<td data-v={cell.status} title={cell.actual}>
+												{cell.txHash === undefined ? (
+													mark
+												) : (
+													<a
+														href={`${EXPLORER_TX}${cell.txHash}`}
+														aria-label={`${run.name.toUpperCase()}, ${row.member}${row.qualifier ? ` ${row.qualifier}` : ""}, ${SR_LABEL[cell.status]}. View transaction.`}
+													>
+														{mark}
+													</a>
+												)}
+											</td>
+										);
+									})}
+								</tr>
 							))
 						}
-					</tr>
-				</thead>
-				<tbody>
-					{
-						rows.map((row) => (
-							<tr>
-								<th scope="row" class="check-col">
-									<a href={`/checks#${checkAnchor(row.id)}`}>
-										<span class="member">{displayId(row.id).member}</span>
-										{displayId(row.id).qualifier !== undefined && (
-											<span class="qual">{displayId(row.id).qualifier}</span>
-										)}
-									</a>
-								</th>
-								{CONFORMANCE_RUNS.map((run) => {
-									const cell = run.cells[row.id] as Cell;
-									const mark = (
-										<>
-											<span class="g" aria-hidden="true">
-												{STATUS_GLYPH[cell.status]}
-											</span>
-											<span class="sr-only">{SR_LABEL[cell.status]}</span>
-										</>
-									);
-									// A write links to the transaction it settled, so a
-									// verdict can be checked on the ledger, not taken on trust.
-									return (
-										<td data-v={cell.status} title={cell.actual}>
-											{cell.txHash === undefined ? (
-												mark
-											) : (
-												<a
-													href={`${EXPLORER_TX}${cell.txHash}`}
-													aria-label={`${SR_LABEL[cell.status]}: view the transaction`}
-												>
-													{mark}
-												</a>
-											)}
-										</td>
-									);
-								})}
-							</tr>
-						))
-					}
-				</tbody>
-			</table>
+					</tbody>
+				</table>
+			</div>
 		</section>
 
 		<section class="notes" id="contracts">
@@ -194,25 +246,12 @@ const description = `SEP-41 conformance of ${CONFORMANCE_RUNS.length} testnet co
 			</ul>
 		</section>
 
-		<section class="notes" id="native">
-			<h2>Native XLM, the asset that pays the fee</h2>
-			<p>
-				The 0.5.1 CLI measured balances before and after each call.
-				For native XLM, the fee and the transfer affected the same balance.
-				The four transfer checks in these reports are UNVERIFIABLE for
-				that reason, and each links to its settled transaction.
-			</p>
-			<p>
-				The two failures are deliberate on the contract's side: the
-				Stellar Asset Contract refuses <code>burn</code> and
-				<code>burn_from</code> on the native asset ("operation invalid on
-				native asset"), so those SEP-41 clauses go unmet by a known
-				property of XLM rather than by a defect this run discovered.
-			</p>
-		</section>
-
 		<section class="notes" id="repro">
 			<h2>Run them yourself</h2>
+			<p>
+				These reports came from a locally packed CLI. The commands below
+				use the matching npm version once it’s available.
+			</p>
 			<p>
 				The four were live on testnet on {CONFORMANCE_DATE}. Testnet is
 				reset from time to time, and the two example tokens, compiled at the
@@ -250,53 +289,224 @@ SPENDER_SECRET=$(stellar keys secret spender) \\
 
 <style>
 	.intro {
-		max-width: 76ch;
+		max-width: 70ch;
+		padding-block: clamp(20px, 4vw, 54px) var(--space-6);
 	}
 
 	.intro h1 {
-		font-size: 40px;
-		line-height: 1.1;
-		letter-spacing: -0.02em;
-		margin: 0 0 var(--space-4);
+		font-size: clamp(38px, 7vw, 72px);
+		font-weight: 500;
+		line-height: 1;
+		letter-spacing: -0.06em;
+		margin: var(--space-3) 0 var(--space-4);
+		text-wrap: balance;
 	}
 
 	.intro p {
 		color: var(--dim);
-		font-size: 17px;
-		line-height: 1.6;
+		font-size: clamp(16px, 2vw, 19px);
+		margin: 0 0 var(--space-3);
+		max-width: 54ch;
+	}
+
+	.intro .eyebrow {
+		color: var(--faint);
+		font: 500 12px/1.6 var(--mono);
+	}
+
+	.run-meta,
+	.legend,
+	.finding-title {
+		display: flex;
+		align-items: center;
+		flex-wrap: wrap;
+		gap: var(--space-2) var(--space-4);
+		color: var(--dim);
+		font-size: 13px;
+	}
+
+	.run-meta a,
+	.card-head a,
+	.findings a {
+		text-decoration-color: var(--faint);
+		text-underline-offset: 0.22em;
+	}
+
+	.run-meta a:hover,
+	.card-head a:hover,
+	.findings a:hover {
+		text-decoration-color: var(--ink);
+	}
+
+	.skip-link {
+		position: absolute;
+		inset: var(--space-3) auto auto var(--space-3);
+		z-index: 3;
+		background: var(--raised-2);
+		padding: var(--space-2) var(--space-3);
+	}
+
+	.skip-link:not(:focus) {
+		clip-path: inset(50%);
+	}
+
+	.scorecards,
+	.findings ul {
+		display: grid;
+		gap: var(--space-3);
+		list-style: none;
+		padding: 0;
+	}
+
+	.scorecards {
+		grid-template-columns: repeat(4, minmax(0, 1fr));
+		margin: 0 0 var(--space-10);
+	}
+
+	.scorecard {
+		background: var(--raised);
+		border: 1px solid var(--edge);
+		border-radius: var(--radius-card);
+		display: grid;
+		align-content: start;
+		padding: var(--space-4);
+	}
+
+	.card-head,
+	.card-foot {
+		display: flex;
+		align-items: center;
+		flex-wrap: wrap;
+		gap: var(--space-2);
+		font-size: 12px;
+	}
+
+	.card-head {
+		justify-content: space-between;
+		font-family: var(--mono);
+	}
+
+	.card-head a {
+		padding-block: 4px;
+	}
+
+	.card-label {
+		color: var(--dim);
+		font-size: 13px;
+		line-height: 1.35;
+		min-height: 2.7em;
+	}
+
+	.score {
+		font-variant-numeric: tabular-nums;
+		color: var(--dim);
+		font-size: 13px;
+		margin: var(--space-2) 0;
+	}
+
+	.score strong {
+		color: var(--ink);
+		font-size: 34px;
+		font-weight: 500;
+		letter-spacing: -0.045em;
+		line-height: 1.15;
+	}
+
+	.score-bar {
+		display: flex;
+		gap: 3px;
+		height: 5px;
+		margin-bottom: var(--space-3);
+	}
+
+	.score-bar span {
+		background: var(--verdict);
+		border-radius: var(--radius-pill);
+	}
+
+	[data-v="PASS"] { --verdict: var(--pass); }
+	[data-v="FAIL"] { --verdict: var(--fail); }
+	[data-v="UNVERIFIABLE"] { --verdict: var(--unverifiable); }
+	[data-v="SKIPPED"] { --verdict: var(--skipped); }
+	[data-v="NOT_IMPLEMENTED"] { --verdict: var(--not-implemented); }
+
+	.count {
+		color: var(--verdict);
+		font-variant-numeric: tabular-nums;
+	}
+
+	.card-foot code {
+		color: var(--faint);
+		margin-inline-start: auto;
+	}
+
+	.findings,
+	.comparison {
+		margin-bottom: var(--space-10);
+	}
+
+	.findings h2,
+	.section-head h2 {
+		font-size: 24px;
+		font-weight: 500;
+		letter-spacing: -0.025em;
 		margin: 0 0 var(--space-3);
 	}
 
-	.intro strong {
-		color: var(--ink);
-		font-weight: 500;
+	.findings ul {
+		margin: 0;
+		grid-template-columns: repeat(2, minmax(0, 1fr));
 	}
 
-	.intro .where {
-		font-size: 13px;
+	.findings li {
+		border: 1px solid var(--edge);
+		border-radius: var(--radius-sm);
+		padding: var(--space-3) var(--space-4);
+		overflow-wrap: anywhere;
+	}
+
+	.findings li p {
+		font-size: 14px;
+		color: var(--dim);
+		margin: var(--space-2) 0 0;
+	}
+
+	.section-head {
+		display: flex;
+		justify-content: space-between;
+		align-items: baseline;
+		gap: 0 var(--space-3);
+		flex-wrap: wrap;
+		margin-bottom: var(--space-2);
+	}
+
+	.section-head h2 {
 		margin: 0;
 	}
 
 	.matrix-wrap {
 		overflow-x: auto;
-		margin-block: var(--space-6);
+		border: 1px solid var(--edge);
+		border-radius: var(--radius-card);
+		position: relative;
 	}
 
 	.matrix {
 		border-collapse: collapse;
-		min-width: 760px;
+		min-width: 490px;
 		width: 100%;
 	}
 
 	.matrix th,
 	.matrix td {
-		border-bottom: 1px solid var(--line, #1e1e1e);
+		border-bottom: 1px solid var(--edge);
 		padding: 10px 14px;
 		text-align: center;
 		white-space: nowrap;
 	}
 
 	.matrix thead th {
+		background: var(--raised);
 		color: var(--ink);
 		font-weight: 500;
 		vertical-align: bottom;
@@ -307,16 +517,16 @@ SPENDER_SECRET=$(stellar keys secret spender) \\
 		font-size: 14px;
 	}
 
-	.th-tally {
-		color: var(--dim);
-		display: block;
-		font-size: 12px;
-		font-weight: 400;
-		margin-top: 2px;
+	.matrix .check-col {
+		background: var(--void);
+		inset-inline-start: 0;
+		position: sticky;
+		text-align: left;
+		z-index: 1;
 	}
 
-	.matrix .check-col {
-		text-align: left;
+	.matrix thead .check-col {
+		background: var(--raised);
 	}
 
 	.matrix tbody th.check-col {
@@ -344,16 +554,19 @@ SPENDER_SECRET=$(stellar keys secret spender) \\
 
 	.matrix td .g {
 		font-size: 15px;
+		color: var(--verdict);
 	}
 
-	.matrix td[data-v="PASS"] .g {
-		color: var(--pass);
+	.matrix td a {
+		display: inline-grid;
+		min-height: 28px;
+		min-width: 28px;
+		place-items: center;
+		border-radius: var(--radius-sm);
 	}
-	.matrix td[data-v="FAIL"] .g {
-		color: var(--fail);
-	}
-	.matrix td[data-v="UNVERIFIABLE"] .g {
-		color: var(--unverifiable);
+
+	.matrix td a:hover {
+		background: var(--raised-2);
 	}
 
 	.sr-only {
@@ -366,7 +579,7 @@ SPENDER_SECRET=$(stellar keys secret spender) \\
 
 	.notes {
 		max-width: 76ch;
-		margin-block: var(--space-7);
+		margin-block: var(--space-10);
 	}
 
 	.notes h2 {
@@ -379,18 +592,6 @@ SPENDER_SECRET=$(stellar keys secret spender) \\
 		color: var(--dim);
 		line-height: 1.65;
 		margin: 0 0 var(--space-3);
-	}
-
-	.notes .aside {
-		border-left: 2px solid var(--pass);
-		padding-left: var(--space-4);
-	}
-
-	blockquote {
-		border-left: 2px solid var(--line, #1e1e1e);
-		color: var(--dim);
-		margin: var(--space-4) 0;
-		padding-left: var(--space-4);
 	}
 
 	.fine {
@@ -431,5 +632,26 @@ SPENDER_SECRET=$(stellar keys secret spender) \\
 
 	code {
 		font-size: 0.95em;
+	}
+
+	@media (max-width: 850px) {
+		.scorecards {
+			grid-template-columns: repeat(2, minmax(0, 1fr));
+		}
+	}
+
+	@media (max-width: 500px) {
+		.card-label {
+			min-height: 4.05em;
+		}
+
+		.findings ul {
+			grid-template-columns: 1fr;
+		}
+
+		.matrix th,
+		.matrix td {
+			padding-inline: var(--space-3);
+		}
 	}
 </style>
