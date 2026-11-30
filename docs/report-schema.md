@@ -31,8 +31,10 @@ and may change between releases.
 interface and behavior checks. `requirement` is `required` or `optional`.
 
 Evidence fields depend on what the check observed. `before` and `after`
-hold balances or allowances as decimal strings keyed by label. Keep
-these values as strings or parse them with arbitrary-precision integers.
+are string maps keyed by label. Observed balances and allowances are
+decimal strings. A value can also be diagnostic text such as `"unreadable"`.
+Keep the values as strings, or check that a value is a decimal integer
+before parsing it with an arbitrary-precision integer type.
 `txHash` identifies a transaction the checker tried to submit, including a
 write whose outcome is still unknown. `ledger` identifies the ledger of
 an observation or settled write. Some checks report additional fields, such as
