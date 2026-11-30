@@ -473,7 +473,7 @@ function buildNoOpCheck(variant: NoOpVariant) {
 			// A contract can hold the sender steady and credit the far side
 			// out of nothing. Watching only the sender would call that
 			// conformant, which is the whole reason the recipient is read.
-			// The recipient pays no fee,.
+			// The recipient pays no fee.
 			if (recipientBefore !== null && recipientAfter !== recipientBefore) {
 				return failed(
 					`the holder held at ${before.amount} but the recipient moved from ${recipientBefore} to ${recipientAfter}; value appeared without leaving anywhere`,

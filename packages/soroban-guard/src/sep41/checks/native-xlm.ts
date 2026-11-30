@@ -16,7 +16,7 @@ interface AccountExpectation extends Expectation {
 	readonly address: string;
 }
 
-/** A one-operation Soroban receipt gives balance changes separately from fees. */
+/** Compare an existing account's balance using one prior state and one update. */
 function accountBalance(
 	changes: readonly xdr.LedgerEntryChange[],
 	{ address, label }: AccountExpectation,
@@ -68,6 +68,7 @@ export function assessNativeTransfer(
 		resultMeta?.type === "v3" || resultMeta?.type === "v4"
 			? resultMeta.value.operations
 			: undefined;
+	// The check submits a single operation. A different count leaves its changes unverified.
 	const changes = operations?.length === 1 ? operations[0]?.changes : undefined;
 	const observations: Observation[] = [];
 	if (changes !== undefined) {
