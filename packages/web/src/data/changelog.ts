@@ -2,7 +2,7 @@ import source from "../../../../CHANGELOG.md?raw";
 import { type Block, blocks } from "./markdown.ts";
 
 /**
- * The releases in the repository's CHANGELOG.md, read at build time.
+ * The version notes in CHANGELOG.md, read at build time.
  *
  * The file is the single source: the page is rebuilt from it on every
  * deploy, so it cannot say something the repository does not. Two parts of
@@ -49,19 +49,4 @@ export function parseChangelog(markdown: string): Release[] {
 	return releases;
 }
 
-/**
- * The newest release that has actually shipped: the first one with a date.
- *
- * Not simply the first entry. `[Unreleased]` is skipped only while empty,
- * so the moment it gains an entry it would lead the list — and a plain
- * `RELEASES[0]` would badge it "Latest" and link npm to a version called
- * `Unreleased`.
- */
-export function latestRelease(
-	releases: readonly Release[],
-): Release | undefined {
-	return releases.find((release) => release.date !== undefined);
-}
-
 export const RELEASES: readonly Release[] = parseChangelog(source);
-export const LATEST: Release | undefined = latestRelease(RELEASES);

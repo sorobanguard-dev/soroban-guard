@@ -1,9 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
-	latestRelease,
-	parseChangelog,
-	RELEASES,
-} from "../src/data/changelog.ts";
+import { parseChangelog, RELEASES } from "../src/data/changelog.ts";
 import {
 	CHECK_REFERENCE,
 	parseCheckReference,
@@ -80,11 +76,11 @@ describe("blocks", () => {
 
 describe("CHANGELOG.md", () => {
 	it("yields every numbered entry, newest first", () => {
-		const tagged = RELEASES.filter(
+		const numbered = RELEASES.filter(
 			(release) => release.version !== "Unreleased",
 		);
-		expect(tagged.map((r) => r.version)).toEqual([
-			"0.6.0",
+		expect(numbered.map((r) => r.version)).toEqual([
+			"0.5.2",
 			"0.5.1",
 			"0.5.0",
 			"0.4.5",
@@ -96,7 +92,6 @@ describe("CHANGELOG.md", () => {
 			"0.2.0",
 			"0.1.0",
 		]);
-		expect(latestRelease(RELEASES)?.version).toBe("0.6.0");
 	});
 
 	it("dates every numbered entry and leaves Unreleased undated", () => {
@@ -118,14 +113,12 @@ describe("CHANGELOG.md", () => {
 		}
 	});
 
-	// Latent until the next entry lands in [Unreleased], which is exactly
-	// when it would ship wrong.
-	it("never calls an unreleased section the latest release", () => {
+	it("includes Unreleased when it has content", () => {
 		const releases = parseChangelog(
 			"# Changelog\n\n## [Unreleased]\n\n### Fixed\n\n- A thing.\n\n## [0.4.1] — 2026-09-29\n\n### Fixed\n\n- Another.\n",
 		);
 		expect(releases.map((r) => r.version)).toEqual(["Unreleased", "0.4.1"]);
-		expect(latestRelease(releases)?.version).toBe("0.4.1");
+		expect(releases[0]?.date).toBeUndefined();
 	});
 
 	it("leaves out an empty unreleased section", () => {

@@ -337,18 +337,18 @@ XLM refuses both burn methods. Its four transfer checks settled, but their
 balance measurements could not separate the XLM fees from the movements
 under test.
 
-## Run of 2026-11-30 — packed 0.6.0 candidate
+## Run of 2026-12-01 — packed 0.5.2 candidate
 
 These four Testnet reports came from a local package build of the native
-XLM fix with the 0.6.0 manifests. The signed runs used a funded holder and a
+XLM fix with the 0.5.2 manifests. The signed runs used a funded holder and a
 fresh spender. The starting allowance was zero on each contract.
 
 | Contract | Report | PASS | FAIL | UNVERIFIABLE | Exit | Example transaction |
 | --- | --- | ---: | ---: | ---: | ---: | --- |
-| TEST | [JSON](../packages/web/src/data/results/test.json) | 16 | 0 | 0 | 0 | [Transfer](https://stellar.expert/explorer/testnet/tx/6b99ed4665c40405a23f67640b30d8f86878359d94b45f88cc9a1388edf1f6b0) |
-| SET | [JSON](../packages/web/src/data/results/set.json) | 16 | 0 | 0 | 0 | [Transfer](https://stellar.expert/explorer/testnet/tx/b1fc3abe4eafd75799e982d3c6d6b906bda6acb593461b2d45d4da80129e0e4c) |
-| OZPT | [JSON](../packages/web/src/data/results/ozpt.json) | 16 | 0 | 0 | 0 | [Transfer](https://stellar.expert/explorer/testnet/tx/46c1c421e9dc3a7764d2286684d55af1992aa35e635cecd1a108873493410f47) |
-| Native XLM | [JSON](../packages/web/src/data/results/xlm.json) | 14 | 2 | 0 | 1 | [Transfer](https://stellar.expert/explorer/testnet/tx/e77cadca43ff932e19a0ac2324dc6c544dd63d3ca0a380e36d34b9afa3529d2d) |
+| TEST | [JSON](../packages/web/src/data/results/test.json) | 16 | 0 | 0 | 0 | [Transfer](https://stellar.expert/explorer/testnet/tx/3c78e8096eab4331a60c920366fc40cc2452142dc4a61993935a9c3df5bd997d) |
+| SET | [JSON](../packages/web/src/data/results/set.json) | 16 | 0 | 0 | 0 | [Transfer](https://stellar.expert/explorer/testnet/tx/6da7069e0f7c129700c468f0863764f9957514627bf5d6932e7714c235f6462a) |
+| OZPT | [JSON](../packages/web/src/data/results/ozpt.json) | 16 | 0 | 0 | 0 | [Transfer](https://stellar.expert/explorer/testnet/tx/85f1bfd0387bcd3a64d5d1d8ae613d2ec1b362889521e4fc21db5537a2b408c0) |
+| Native XLM | [JSON](../packages/web/src/data/results/xlm.json) | 14 | 2 | 0 | 1 | [Transfer](https://stellar.expert/explorer/testnet/tx/e03cdea9e4885a4a66217f6f268b39866e033eaa09808c3f71f6850b855c6bcc) |
 
 The four native XLM transfer checks passed using the settled operation's
 balance changes. The two burn checks returned FAIL because the protocol

@@ -2,12 +2,12 @@
 import Blocks from "../components/Blocks.astro";
 import Masthead from "../components/Masthead.astro";
 import SiteFooter from "../components/SiteFooter.astro";
-import { LATEST, RELEASES } from "../data/changelog.ts";
+import { RELEASES } from "../data/changelog.ts";
 import { NPM_URL, REPO_URL } from "../data/links.ts";
 import Base from "../layouts/Base.astro";
 
 /**
- * Every release, newest first, built from CHANGELOG.md on each deploy.
+ * Version notes from CHANGELOG.md, newest first.
  *
  * Two columns on a wide screen: the version and date stay pinned beside
  * the entry while it scrolls, so a long release never loses its label.
@@ -15,7 +15,7 @@ import Base from "../layouts/Base.astro";
  */
 const title = "Changelog — soroban-guard";
 const description =
-	"Every soroban-guard release: what was added, changed and fixed, with dates. Built from the repository's CHANGELOG.md.";
+	"Version notes for the soroban-guard CLI, built from the repository's CHANGELOG.md.";
 
 /** An anchor per release; `Unreleased` becomes `#unreleased`. */
 const anchor = (version: string) => version.toLowerCase();
@@ -42,8 +42,8 @@ function formatDate(iso: string | undefined): string | undefined {
 		<header class="intro">
 			<h1>Changelog</h1>
 			<p>
-				Changes to the CLI, newest first. See <a href={NPM_URL}>npm</a> for
-				published versions.
+				Changelog entries can appear before a package is published. See
+				{" "}<a href={NPM_URL}>npm</a> for versions you can install.
 			</p>
 		</header>
 
@@ -62,7 +62,6 @@ function formatDate(iso: string | undefined): string | undefined {
 									{formatDate(release.date)}
 								</time>
 							)}
-							{release === LATEST && <span class="latest">Latest entry</span>}
 						</div>
 
 						<div class="entry">
