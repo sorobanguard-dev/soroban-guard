@@ -133,10 +133,11 @@ for `sorobanguard-dev/soroban-guard` with the workflow filename
 `release.yml` and permission to run `npm publish`. The publish job checks
 that npm is at least 11.5.1 before uploading a new version.
 
-If publishing fails, rerun the failed job to reuse the tested artifact. The
-workflow accepts an existing npm version when its integrity matches and
-leaves an already-published GitHub release as it is. For a manual publish,
-use the tested tarball from outside the workspace:
+If publishing or registry verification fails, rerun the failed job to reuse
+the tested artifact. After an accepted upload, the workflow polls npm with
+backoff for up to three minutes. A rerun verifies an existing npm version's
+integrity and leaves an already-published GitHub release as it is. For a
+manual publish, use the tested tarball from outside the workspace:
 
 ```sh
 cd /tmp
