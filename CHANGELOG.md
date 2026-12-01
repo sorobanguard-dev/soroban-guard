@@ -15,6 +15,14 @@ log, not here.
 
 ## [Unreleased]
 
+## [0.5.2] — 2026-12-01
+
+### Fixed
+
+- Native XLM transfer checks use the settled operation's balance changes,
+  excluding network fees. A wrong delta produces FAIL even when other
+  evidence is missing. Missing evidence alone produces UNVERIFIABLE.
+
 ## [0.5.1] — 2026-11-25
 
 ### Added

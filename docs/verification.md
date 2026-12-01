@@ -316,17 +316,17 @@ real defects go untested. Pinned by unit test in `suite.test.ts`.
 
 ## Run of 2026-11-28 — published 0.5.1
 
-The four [real-token results](https://sorobanguard.com/results) reports
-come from a fresh npm install of `soroban-guard@0.5.1`. The signed Testnet
+The four reports published with [the 0.5.1 results refresh](https://github.com/sorobanguard-dev/soroban-guard/pull/50)
+came from a fresh npm install of `soroban-guard@0.5.1`. The signed Testnet
 runs used a funded holder and a fresh spender with zero starting allowance
 on all four contracts.
 
 | Contract | Report | PASS | FAIL | UNVERIFIABLE | Exit | Example transaction |
 | --- | --- | ---: | ---: | ---: | ---: | --- |
-| TEST | [JSON](../packages/web/src/data/results/test.json) | 16 | 0 | 0 | 0 | [Transfer](https://stellar.expert/explorer/testnet/tx/d0ae60588bc71e996ceeb0e30e6f1688b261a64b917b88cb7a03fc5b5ad8fbeb) |
-| SET | [JSON](../packages/web/src/data/results/set.json) | 16 | 0 | 0 | 0 | [Transfer](https://stellar.expert/explorer/testnet/tx/d08f77925df90df36714135c761779cf1f6ed22c6013fe50f9cb8f1aa90ccbbe) |
-| OZPT | [JSON](../packages/web/src/data/results/ozpt.json) | 16 | 0 | 0 | 0 | [Transfer](https://stellar.expert/explorer/testnet/tx/324d77903a8f2bf0d4695880fb4471d56352f9157b23504d1b3e81b65faab762) |
-| Native XLM | [JSON](../packages/web/src/data/results/xlm.json) | 10 | 2 | 4 | 1 | [Transfer](https://stellar.expert/explorer/testnet/tx/8e71488745ad1bd865cc6e26fbf5dea2584159096112ad70458f48bcd91cb2a5) |
+| TEST | [JSON](https://github.com/sorobanguard-dev/soroban-guard/blob/6c5c08091d1f5d798de354f9574f5d8ddf941a9d/packages/web/src/data/results/test.json) | 16 | 0 | 0 | 0 | [Transfer](https://stellar.expert/explorer/testnet/tx/d0ae60588bc71e996ceeb0e30e6f1688b261a64b917b88cb7a03fc5b5ad8fbeb) |
+| SET | [JSON](https://github.com/sorobanguard-dev/soroban-guard/blob/6c5c08091d1f5d798de354f9574f5d8ddf941a9d/packages/web/src/data/results/set.json) | 16 | 0 | 0 | 0 | [Transfer](https://stellar.expert/explorer/testnet/tx/d08f77925df90df36714135c761779cf1f6ed22c6013fe50f9cb8f1aa90ccbbe) |
+| OZPT | [JSON](https://github.com/sorobanguard-dev/soroban-guard/blob/6c5c08091d1f5d798de354f9574f5d8ddf941a9d/packages/web/src/data/results/ozpt.json) | 16 | 0 | 0 | 0 | [Transfer](https://stellar.expert/explorer/testnet/tx/324d77903a8f2bf0d4695880fb4471d56352f9157b23504d1b3e81b65faab762) |
+| Native XLM | [JSON](https://github.com/sorobanguard-dev/soroban-guard/blob/6c5c08091d1f5d798de354f9574f5d8ddf941a9d/packages/web/src/data/results/xlm.json) | 10 | 2 | 4 | 1 | [Transfer](https://stellar.expert/explorer/testnet/tx/8e71488745ad1bd865cc6e26fbf5dea2584159096112ad70458f48bcd91cb2a5) |
 
 Horizon confirmed all 30 transaction hashes recorded in the reports,
 including the second approval in each `approve` check. The decoded
@@ -336,3 +336,24 @@ still served the WASM hashes listed on the results page.
 XLM refuses both burn methods. Its four transfer checks settled, but their
 balance measurements could not separate the XLM fees from the movements
 under test.
+
+## Run of 2026-12-01 — packed 0.5.2 candidate
+
+These four Testnet reports came from a local package build of the native
+XLM fix with the 0.5.2 manifests. The signed runs used a funded holder and a
+fresh spender. The starting allowance was zero on each contract.
+
+| Contract | Report | PASS | FAIL | UNVERIFIABLE | Exit | Example transaction |
+| --- | --- | ---: | ---: | ---: | ---: | --- |
+| TEST | [JSON](../packages/web/src/data/results/test.json) | 16 | 0 | 0 | 0 | [Transfer](https://stellar.expert/explorer/testnet/tx/3c78e8096eab4331a60c920366fc40cc2452142dc4a61993935a9c3df5bd997d) |
+| SET | [JSON](../packages/web/src/data/results/set.json) | 16 | 0 | 0 | 0 | [Transfer](https://stellar.expert/explorer/testnet/tx/6da7069e0f7c129700c468f0863764f9957514627bf5d6932e7714c235f6462a) |
+| OZPT | [JSON](../packages/web/src/data/results/ozpt.json) | 16 | 0 | 0 | 0 | [Transfer](https://stellar.expert/explorer/testnet/tx/85f1bfd0387bcd3a64d5d1d8ae613d2ec1b362889521e4fc21db5537a2b408c0) |
+| Native XLM | [JSON](../packages/web/src/data/results/xlm.json) | 14 | 2 | 0 | 1 | [Transfer](https://stellar.expert/explorer/testnet/tx/e03cdea9e4885a4a66217f6f268b39866e033eaa09808c3f71f6850b855c6bcc) |
+
+The four native XLM transfer checks passed using the settled operation's
+balance changes. The two burn checks returned FAIL because the protocol
+refuses burning native XLM.
+
+Horizon confirmed the 30 reported transaction hashes, including the
+contract and method of each call. SET and OZPT served the WASM hashes
+listed on the results page.

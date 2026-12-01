@@ -13,34 +13,18 @@ interface Props {
 
 const { page = "other" } = Astro.props;
 
-/**
- * Pages, not anchors: /checks and /changelog are real destinations, and a
- * nav of anchors into one page reads as a site with only one page.
- */
 const LINKS = [
 	{ href: "/#how", label: "How it works", page: undefined },
 	{ href: "/checks", label: "Checks", page: "checks" },
 	{ href: "/results", label: "Results", page: "results" },
 	{ href: "/changelog", label: "Changelog", page: "changelog" },
 ] as const;
-// `short` is what fits a phone: at 390px the full label pushed the button
-// past the right edge of the bar.
+// The full action label exceeds the space available on phones.
 const action =
 	page === "run"
 		? { href: "/#how", label: "Get the CLI", short: "Get the CLI" }
 		: { href: "/run", label: "Try it in your browser", short: "Try it" };
 
-/**
- * The top bar: the brand on the left, everything else grouped on the right.
- *
- * One group rather than links beside the brand and actions at the far
- * edge: that split left a wide dead gap in the middle of the bar, and the
- * links read as unrelated to the controls next to them. Grouped, the bar
- * has two things — who this is, and where you can go.
- *
- * /run is reached through the action button, not the nav: it is the
- * one thing on the bar that is an action rather than a place.
- */
 ---
 
 <header class="masthead">
@@ -188,8 +172,6 @@ const action =
 		background: #242424;
 	}
 
-	/* Narrow: the section links go first, since they are anchors into a page
-	   the reader can scroll; GitHub and the button stay. */
 	@media (max-width: 54rem) {
 		nav {
 			display: none;
@@ -210,6 +192,21 @@ const action =
 		}
 		.action .short {
 			display: inline;
+		}
+	}
+
+	@media (max-width: 24rem) {
+		.masthead {
+			flex-wrap: wrap;
+			gap: var(--space-3);
+		}
+
+		.end {
+			gap: var(--space-3);
+		}
+
+		.action {
+			padding-inline: var(--space-3);
 		}
 	}
 </style>

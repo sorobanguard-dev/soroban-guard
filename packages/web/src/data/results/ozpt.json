@@ -1,10 +1,10 @@
 {
   "schema": "soroban-guard/report@1",
-  "toolVersion": "0.5.1",
+  "toolVersion": "0.5.2",
   "standard": "SEP-41",
   "contractId": "CC2LCJBERJPDTD27FGLYDTWAGSKEAJN42VT6SNQPVTEGQV63ZHKBSA5H",
   "rpcUrl": "https://soroban-testnet.stellar.org",
-  "ranAt": "2026-11-28T16:50:45.742Z",
+  "ranAt": "2026-12-01T12:44:00.844Z",
   "exitCode": 0,
   "summary": {
     "total": 16,
@@ -24,9 +24,9 @@
       "expected": "u32 decimal precision",
       "actual": "returned 18",
       "evidence": {
-        "ledger": 5972200
+        "ledger": 6021079
       },
-      "durationMs": 341
+      "durationMs": 311
     },
     {
       "id": "sep41-balance",
@@ -35,9 +35,9 @@
       "requirement": "required",
       "status": "PASS",
       "expected": "non-negative balance for the holder",
-      "actual": "balance is 999999999976",
+      "actual": "balance is 999999999968",
       "evidence": {
-        "ledger": 5972200
+        "ledger": 6021079
       },
       "durationMs": 319
     },
@@ -50,9 +50,9 @@
       "expected": "non-negative allowance from owner to spender",
       "actual": "allowance is 0",
       "evidence": {
-        "ledger": 5972200
+        "ledger": 6021079
       },
-      "durationMs": 301
+      "durationMs": 312
     },
     {
       "id": "sep41-name",
@@ -63,9 +63,9 @@
       "expected": "string token name",
       "actual": "name is \"OpenZeppelin Pausable Token\"",
       "evidence": {
-        "ledger": 5972200
+        "ledger": 6021079
       },
-      "durationMs": 301
+      "durationMs": 311
     },
     {
       "id": "sep41-symbol",
@@ -76,9 +76,9 @@
       "expected": "string token symbol",
       "actual": "symbol is \"OZPT\"",
       "evidence": {
-        "ledger": 5972200
+        "ledger": 6021079
       },
-      "durationMs": 288
+      "durationMs": 314
     },
     {
       "id": "sep41-transfer_from-unauthorized",
@@ -89,9 +89,9 @@
       "expected": "transfer_from refuses a spender with no allowance from the holder",
       "actual": "an unauthorized spend was refused",
       "evidence": {
-        "error": "HostError: Error(Contract, #101)\n\nEvent log (oldest first):\n   0: [Diagnostic Event] topics:[fn_call, b4b124248a5e398f5f299781cec034944025bcd567e9360facc86857dbc9d419, transfer_from], data:[GBGGCUZZDRWDTOI246OIC52Y2PQHBU4EHTIJ6GXP5LS2IZWK6CNGHVZQ, GDMEI62DG7T56E2CRGHQBK66ZT73ITHV5VMNCUZUQLO53RHUAPVDGCDU, GBGGCUZZDRWDTOI246OIC52Y2PQHBU4EHTIJ6GXP5LS2IZWK6CNGHVZQ, 1]\n   1: [Diagnostic Event] contract:CC2LCJBERJPDTD27FGLYDTWAGSKEAJN42VT6SNQPVTEGQV63ZHKBSA5H, topics:[error, Error(Contract, #101)], data:[\"failing with contract error\", 101]\n   2: [Diagnostic Event] contract:CC2LCJBERJPDTD27FGLYDTWAGSKEAJN42VT6SNQPVTEGQV63ZHKBSA5H, topics:[error, Error(Contract, #101)], data:\"escalating error to VM trap from failed host function call: fail_with_error\"\n   3: [Diagnostic Event] contract:CC2LCJBERJPDTD27FGLYDTWAGSKEAJN42VT6SNQPVTEGQV63ZHKBSA5H, topics:[log], data:[\"VM call trapped with HostError\", transfer_from, Error(Contract, #101)]"
+        "error": "HostError: Error(Contract, #101)\n\nEvent log (oldest first):\n   0: [Diagnostic Event] topics:[fn_call, b4b124248a5e398f5f299781cec034944025bcd567e9360facc86857dbc9d419, transfer_from], data:[GCDCK7E4O3SO2VQLOWH5VXJRSH4TPXQ3IAXCVRUF5VXYWMA57TKVJPGZ, GDMEI62DG7T56E2CRGHQBK66ZT73ITHV5VMNCUZUQLO53RHUAPVDGCDU, GCDCK7E4O3SO2VQLOWH5VXJRSH4TPXQ3IAXCVRUF5VXYWMA57TKVJPGZ, 1]\n   1: [Diagnostic Event] contract:CC2LCJBERJPDTD27FGLYDTWAGSKEAJN42VT6SNQPVTEGQV63ZHKBSA5H, topics:[error, Error(Contract, #101)], data:[\"failing with contract error\", 101]\n   2: [Diagnostic Event] contract:CC2LCJBERJPDTD27FGLYDTWAGSKEAJN42VT6SNQPVTEGQV63ZHKBSA5H, topics:[error, Error(Contract, #101)], data:\"escalating error to VM trap from failed host function call: fail_with_error\"\n   3: [Diagnostic Event] contract:CC2LCJBERJPDTD27FGLYDTWAGSKEAJN42VT6SNQPVTEGQV63ZHKBSA5H, topics:[log], data:[\"VM call trapped with HostError\", transfer_from, Error(Contract, #101)]"
       },
-      "durationMs": 1479
+      "durationMs": 1614
     },
     {
       "id": "sep41-transfer-zero-amount",
@@ -100,20 +100,20 @@
       "requirement": "required",
       "status": "PASS",
       "expected": "a transfer of zero leaves both balances unchanged",
-      "actual": "the call was accepted and both balances held, at 999999999976 and 0",
+      "actual": "the call was accepted and both balances held, at 999999999968 and 0",
       "evidence": {
         "before": {
-          "holder": "999999999976",
+          "holder": "999999999968",
           "recipient": "0"
         },
         "after": {
-          "holder": "999999999976",
+          "holder": "999999999968",
           "recipient": "0"
         },
-        "txHash": "3c7cbfe359baba21028d9a796457eeafe6848aef6c7cc2cee26e3d9ab8843d60",
-        "ledger": 5972202
+        "txHash": "15364d3d9094c18c870496fad5d42b70a1a027a049455e58296579c3e2fef29d",
+        "ledger": 6021081
       },
-      "durationMs": 7084
+      "durationMs": 7125
     },
     {
       "id": "sep41-transfer-self",
@@ -122,16 +122,16 @@
       "requirement": "required",
       "status": "PASS",
       "expected": "a transfer to oneself leaves the balance unchanged",
-      "actual": "the call was accepted and the balance held at 999999999976",
+      "actual": "the call was accepted and the balance held at 999999999968",
       "evidence": {
         "before": {
-          "holder": "999999999976"
+          "holder": "999999999968"
         },
         "after": {
-          "holder": "999999999976"
+          "holder": "999999999968"
         },
-        "txHash": "e97176acf12787ca7460c3c2001ab4b0aab5953f9eb6f2e87eccc93ffd973222",
-        "ledger": 5972203
+        "txHash": "170a33a74165893f755289b562539a2562da4331c61c7babc60b19dc71fbbf5b",
+        "ledger": 6021082
       },
       "durationMs": 4164
     },
@@ -145,12 +145,12 @@
       "actual": "a transfer of -1 was refused",
       "evidence": {
         "before": {
-          "holder": "999999999976",
+          "holder": "999999999968",
           "recipient": "0"
         },
-        "error": "HostError: Error(Contract, #103)\n\nEvent log (oldest first):\n   0: [Diagnostic Event] topics:[fn_call, b4b124248a5e398f5f299781cec034944025bcd567e9360facc86857dbc9d419, transfer], data:[GDMEI62DG7T56E2CRGHQBK66ZT73ITHV5VMNCUZUQLO53RHUAPVDGCDU, GBGGCUZZDRWDTOI246OIC52Y2PQHBU4EHTIJ6GXP5LS2IZWK6CNGHVZQ, -1]\n   1: [Diagnostic Event] contract:CC2LCJBERJPDTD27FGLYDTWAGSKEAJN42VT6SNQPVTEGQV63ZHKBSA5H, topics:[error, Error(Contract, #103)], data:[\"failing with contract error\", 103]\n   2: [Diagnostic Event] contract:CC2LCJBERJPDTD27FGLYDTWAGSKEAJN42VT6SNQPVTEGQV63ZHKBSA5H, topics:[error, Error(Contract, #103)], data:\"escalating error to VM trap from failed host function call: fail_with_error\"\n   3: [Diagnostic Event] contract:CC2LCJBERJPDTD27FGLYDTWAGSKEAJN42VT6SNQPVTEGQV63ZHKBSA5H, topics:[log], data:[\"VM call trapped with HostError\", transfer, Error(Contract, #103)]"
+        "error": "HostError: Error(Contract, #103)\n\nEvent log (oldest first):\n   0: [Diagnostic Event] topics:[fn_call, b4b124248a5e398f5f299781cec034944025bcd567e9360facc86857dbc9d419, transfer], data:[GDMEI62DG7T56E2CRGHQBK66ZT73ITHV5VMNCUZUQLO53RHUAPVDGCDU, GCDCK7E4O3SO2VQLOWH5VXJRSH4TPXQ3IAXCVRUF5VXYWMA57TKVJPGZ, -1]\n   1: [Diagnostic Event] contract:CC2LCJBERJPDTD27FGLYDTWAGSKEAJN42VT6SNQPVTEGQV63ZHKBSA5H, topics:[error, Error(Contract, #103)], data:[\"failing with contract error\", 103]\n   2: [Diagnostic Event] contract:CC2LCJBERJPDTD27FGLYDTWAGSKEAJN42VT6SNQPVTEGQV63ZHKBSA5H, topics:[error, Error(Contract, #103)], data:\"escalating error to VM trap from failed host function call: fail_with_error\"\n   3: [Diagnostic Event] contract:CC2LCJBERJPDTD27FGLYDTWAGSKEAJN42VT6SNQPVTEGQV63ZHKBSA5H, topics:[log], data:[\"VM call trapped with HostError\", transfer, Error(Contract, #103)]"
       },
-      "durationMs": 1163
+      "durationMs": 1220
     },
     {
       "id": "sep41-transfer-over-balance",
@@ -159,15 +159,15 @@
       "requirement": "required",
       "status": "PASS",
       "expected": "transfer refuses to move more than the holder's balance",
-      "actual": "a transfer of 999999999977 against a balance of 999999999976 was refused",
+      "actual": "a transfer of 999999999969 against a balance of 999999999968 was refused",
       "evidence": {
         "before": {
-          "holder": "999999999976",
+          "holder": "999999999968",
           "recipient": "0"
         },
-        "error": "HostError: Error(Contract, #100)\n\nEvent log (oldest first):\n   0: [Diagnostic Event] topics:[fn_call, b4b124248a5e398f5f299781cec034944025bcd567e9360facc86857dbc9d419, transfer], data:[GDMEI62DG7T56E2CRGHQBK66ZT73ITHV5VMNCUZUQLO53RHUAPVDGCDU, GBGGCUZZDRWDTOI246OIC52Y2PQHBU4EHTIJ6GXP5LS2IZWK6CNGHVZQ, 999999999977]\n   1: [Diagnostic Event] contract:CC2LCJBERJPDTD27FGLYDTWAGSKEAJN42VT6SNQPVTEGQV63ZHKBSA5H, topics:[error, Error(Contract, #100)], data:[\"failing with contract error\", 100]\n   2: [Diagnostic Event] contract:CC2LCJBERJPDTD27FGLYDTWAGSKEAJN42VT6SNQPVTEGQV63ZHKBSA5H, topics:[error, Error(Contract, #100)], data:\"escalating error to VM trap from failed host function call: fail_with_error\"\n   3: [Diagnostic Event] contract:CC2LCJBERJPDTD27FGLYDTWAGSKEAJN42VT6SNQPVTEGQV63ZHKBSA5H, topics:[log], data:[\"VM call trapped with HostError\", transfer, Error(Contract, #100)]"
+        "error": "HostError: Error(Contract, #100)\n\nEvent log (oldest first):\n   0: [Diagnostic Event] topics:[fn_call, b4b124248a5e398f5f299781cec034944025bcd567e9360facc86857dbc9d419, transfer], data:[GDMEI62DG7T56E2CRGHQBK66ZT73ITHV5VMNCUZUQLO53RHUAPVDGCDU, GCDCK7E4O3SO2VQLOWH5VXJRSH4TPXQ3IAXCVRUF5VXYWMA57TKVJPGZ, 999999999969]\n   1: [Diagnostic Event] contract:CC2LCJBERJPDTD27FGLYDTWAGSKEAJN42VT6SNQPVTEGQV63ZHKBSA5H, topics:[error, Error(Contract, #100)], data:[\"failing with contract error\", 100]\n   2: [Diagnostic Event] contract:CC2LCJBERJPDTD27FGLYDTWAGSKEAJN42VT6SNQPVTEGQV63ZHKBSA5H, topics:[error, Error(Contract, #100)], data:\"escalating error to VM trap from failed host function call: fail_with_error\"\n   3: [Diagnostic Event] contract:CC2LCJBERJPDTD27FGLYDTWAGSKEAJN42VT6SNQPVTEGQV63ZHKBSA5H, topics:[log], data:[\"VM call trapped with HostError\", transfer, Error(Contract, #100)]"
       },
-      "durationMs": 1176
+      "durationMs": 1220
     },
     {
       "id": "sep41-transfer",
@@ -179,17 +179,17 @@
       "actual": "holder -1, recipient +1",
       "evidence": {
         "before": {
-          "holder": "999999999976",
+          "holder": "999999999968",
           "recipient": "0"
         },
         "after": {
-          "holder": "999999999975",
+          "holder": "999999999967",
           "recipient": "1"
         },
-        "txHash": "324d77903a8f2bf0d4695880fb4471d56352f9157b23504d1b3e81b65faab762",
-        "ledger": 5972205
+        "txHash": "85f1bfd0387bcd3a64d5d1d8ae613d2ec1b362889521e4fc21db5537a2b408c0",
+        "ledger": 6021084
       },
-      "durationMs": 6899
+      "durationMs": 9352
     },
     {
       "id": "sep41-approve",
@@ -206,11 +206,11 @@
         "after": {
           "allowance": "2"
         },
-        "txHash": "32a6bd0a45d6b4a6033adb29768364286dd25dcb165bcbb2dbd66b459cd34eb5",
-        "ledger": 5972206,
-        "confirmTxHash": "9752f344f934c309212d133f21ef6304463e71aafddd3b53ae7a363e15927a4f"
+        "txHash": "c1c596d207ae9bf8817e7a58643b4df38393ffc646bc2216d0f21c8acafa3679",
+        "ledger": 6021085,
+        "confirmTxHash": "c76893e04fa11f76d824252a356557e6dcb6fba1c008dc93e346a90082d86b7a"
       },
-      "durationMs": 10046
+      "durationMs": 7932
     },
     {
       "id": "sep41-transfer_from",
@@ -222,19 +222,19 @@
       "actual": "holder -1, recipient +1, allowance -1",
       "evidence": {
         "before": {
-          "holder": "999999999975",
+          "holder": "999999999967",
           "recipient": "1",
           "allowance": "2"
         },
         "after": {
-          "holder": "999999999974",
+          "holder": "999999999966",
           "recipient": "2",
           "allowance": "1"
         },
-        "txHash": "9bbb97153f3d957f988dffe9708b7ca843aa378c9dc2764cd8b07e6a5b7ecebb",
-        "ledger": 5972208
+        "txHash": "3bc6f0439f6c6ba879bc5f52213dd049f76bee40daeab73076ca946b65ab5a76",
+        "ledger": 6021087
       },
-      "durationMs": 5546
+      "durationMs": 5700
     },
     {
       "id": "sep41-burn",
@@ -246,15 +246,15 @@
       "actual": "holder -1",
       "evidence": {
         "before": {
-          "holder": "999999999974"
+          "holder": "999999999966"
         },
         "after": {
-          "holder": "999999999973"
+          "holder": "999999999965"
         },
-        "txHash": "744b87d906a605bec89fccd31d98f34c43f3008531e0d6f2c013d6e478666dce",
-        "ledger": 5972209
+        "txHash": "96d40c88c296b0938956f4e117dd6e6eeb9ab0c0693693ee2ec008ee6ec8431b",
+        "ledger": 6021088
       },
-      "durationMs": 4091
+      "durationMs": 6414
     },
     {
       "id": "sep41-burn_from",
@@ -266,19 +266,19 @@
       "actual": "holder -1, spender 0, allowance -1",
       "evidence": {
         "before": {
-          "holder": "999999999973",
+          "holder": "999999999965",
           "spender": "2",
           "allowance": "1"
         },
         "after": {
-          "holder": "999999999972",
+          "holder": "999999999964",
           "spender": "2",
           "allowance": "0"
         },
-        "txHash": "2ffaa45d7e12030e965ff2038bcd58fed76294da2a3ed74f4978af050fcf8364",
-        "ledger": 5972210
+        "txHash": "f9dd32eb0b47bd7307b348da59a039d775af7a6ddea0642dc3f3b3ef63a5bacb",
+        "ledger": 6021090
       },
-      "durationMs": 7964
+      "durationMs": 10265
     },
     {
       "id": "sep41-transfer_from-expired",
@@ -287,18 +287,18 @@
       "requirement": "required",
       "status": "PASS",
       "expected": "transfer_from refuses a spend against an allowance whose live_until_ledger has passed",
-      "actual": "a spend against an allowance that expired at ledger 5972216 was refused at ledger 5972217, in which the holder held 999999999972 and the recipient could receive",
+      "actual": "a spend against an allowance that expired at ledger 6021096 was refused at ledger 6021097, in which the holder held 999999999964 and the recipient could receive",
       "evidence": {
         "before": {
           "granted": "1",
           "allowance": "0",
-          "holder": "999999999972",
+          "holder": "999999999964",
           "recipient": "2"
         },
-        "ledger": 5972217,
-        "error": "HostError: Error(Contract, #101)\n\nEvent log (oldest first):\n   0: [Diagnostic Event] topics:[fn_call, b4b124248a5e398f5f299781cec034944025bcd567e9360facc86857dbc9d419, transfer_from], data:[GBGGCUZZDRWDTOI246OIC52Y2PQHBU4EHTIJ6GXP5LS2IZWK6CNGHVZQ, GDMEI62DG7T56E2CRGHQBK66ZT73ITHV5VMNCUZUQLO53RHUAPVDGCDU, GBGGCUZZDRWDTOI246OIC52Y2PQHBU4EHTIJ6GXP5LS2IZWK6CNGHVZQ, 1]\n   1: [Diagnostic Event] contract:CC2LCJBERJPDTD27FGLYDTWAGSKEAJN42VT6SNQPVTEGQV63ZHKBSA5H, topics:[error, Error(Contract, #101)], data:[\"failing with contract error\", 101]\n   2: [Diagnostic Event] contract:CC2LCJBERJPDTD27FGLYDTWAGSKEAJN42VT6SNQPVTEGQV63ZHKBSA5H, topics:[error, Error(Contract, #101)], data:\"escalating error to VM trap from failed host function call: fail_with_error\"\n   3: [Diagnostic Event] contract:CC2LCJBERJPDTD27FGLYDTWAGSKEAJN42VT6SNQPVTEGQV63ZHKBSA5H, topics:[log], data:[\"VM call trapped with HostError\", transfer_from, Error(Contract, #101)]"
+        "ledger": 6021097,
+        "error": "HostError: Error(Contract, #101)\n\nEvent log (oldest first):\n   0: [Diagnostic Event] topics:[fn_call, b4b124248a5e398f5f299781cec034944025bcd567e9360facc86857dbc9d419, transfer_from], data:[GCDCK7E4O3SO2VQLOWH5VXJRSH4TPXQ3IAXCVRUF5VXYWMA57TKVJPGZ, GDMEI62DG7T56E2CRGHQBK66ZT73ITHV5VMNCUZUQLO53RHUAPVDGCDU, GCDCK7E4O3SO2VQLOWH5VXJRSH4TPXQ3IAXCVRUF5VXYWMA57TKVJPGZ, 1]\n   1: [Diagnostic Event] contract:CC2LCJBERJPDTD27FGLYDTWAGSKEAJN42VT6SNQPVTEGQV63ZHKBSA5H, topics:[error, Error(Contract, #101)], data:[\"failing with contract error\", 101]\n   2: [Diagnostic Event] contract:CC2LCJBERJPDTD27FGLYDTWAGSKEAJN42VT6SNQPVTEGQV63ZHKBSA5H, topics:[error, Error(Contract, #101)], data:\"escalating error to VM trap from failed host function call: fail_with_error\"\n   3: [Diagnostic Event] contract:CC2LCJBERJPDTD27FGLYDTWAGSKEAJN42VT6SNQPVTEGQV63ZHKBSA5H, topics:[log], data:[\"VM call trapped with HostError\", transfer_from, Error(Contract, #101)]"
       },
-      "durationMs": 34960
+      "durationMs": 35093
     }
   ]
 }

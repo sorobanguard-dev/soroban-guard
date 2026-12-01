@@ -1,31 +1,14 @@
 /**
- * SEP-41 §transfer — the first state-changing check.
- *
- * What this proves, and what it does not: an authorized transfer works and
- * moves exactly the stated amount between two observed balances. It does
- * NOT prove the contract checks authorization — a token missing
- * `from.require_auth()` passes this check, because we sign as the holder
- * and a correct contract and a permissive one behave identically when the
- * real owner asks. Catching that needs a negative check asserting the
- * contract *refuses* an unauthorized move. Nor is total supply observed:
- * SEP-41 declares no `total_supply`, so a mint to a third party during the
- * transfer is invisible here by construction.
- *
- * The three observations — before, submit, after — are separate ledger
- * states, and nothing can make them atomic: Soroban offers no snapshot read.
- * Other activity on either address between them shifts a balance the check
- * did not move, and the exact-delta assertion reads that as the contract
- * losing or inventing value. Use addresses dedicated to the run, and treat a
- * lone FAIL on a busy account as suspect before believing it.
- *
- * Exact delta by design (see `assertDeltas`): a fee-on-transfer token FAILs
- * here, correctly against SEP-41 — a dedicated check can classify those later.
+ * Checks the exact balance deltas of a transfer signed by the holder.
+ * For issued assets and WASM tokens, concurrent activity can affect the
+ * separate before and after reads.
  */
 import { addressArg, amountArg } from "../../core/invoke.ts";
 import type { CheckResult } from "../../core/types.ts";
 import type { Sep41Context } from "../context.ts";
 import { submitCheckWrite } from "../write.ts";
 import { assertDeltas, writeEvidence } from "./delta.ts";
+import { assessNativeTransfer } from "./native-xlm.ts";
 import { type QuantityRead, readBalance } from "./quantity.ts";
 import {
 	type CheckMeta,
@@ -70,12 +53,7 @@ export const transferCheck = {
 			);
 		}
 
-		// The transfer names owner.address as the source while submitWrite
-		// signs as owner.signer.address. When those differ, a contract that
-		// enforces authorization correctly refuses — and the refusal would
-		// be reported as its defect. The CLI already rejects the mismatch,
-		// but Sep41Context is exported, so the guard belongs where the
-		// context is consumed rather than only where one caller builds it.
+		// Library callers can supply a signer for a different address.
 		if (owner.signer.address !== owner.address) {
 			return unverifiable(
 				`the holder is ${owner.address} but the signer signs as ${owner.signer.address}; supply a signer for the holder`,
@@ -83,11 +61,6 @@ export const transferCheck = {
 			);
 		}
 
-		// A generated recipient exists only in this process's memory and is
-		// discarded at exit, so sending to one burns the unit rather than
-		// moving it. The operator consented to a transfer, not to a burn.
-		// A SAC blocks this by accident — no trustline — but a WASM token
-		// accepts it, so the refusal has to be explicit.
 		if (spender.isThrowaway) {
 			return unverifiable(
 				"the recipient was generated for this run and its key is discarded at exit; set SPENDER_ADDRESS to an account you control before moving real balance",
@@ -95,9 +68,6 @@ export const transferCheck = {
 			);
 		}
 
-		// A transfer to yourself nets zero on a conformant contract, so the
-		// delta assertion would FAIL it. Caught before the reads, since it
-		// costs nothing to notice and saves a ledger close.
 		if (owner.address === spender.address) {
 			return unverifiable(
 				"holder and recipient are the same address; a self-transfer nets zero and proves nothing — set SPENDER_ADDRESS to a different account",
@@ -107,9 +77,7 @@ export const transferCheck = {
 
 		const ownerRead = await readBalance(ctx, owner.address);
 		const spenderRead = await readBalance(ctx, spender.address);
-		// A defective balance() is the contract's fault whichever check
-		// notices it first; reporting it as "unreadable" here would
-		// contradict balanceCheck's FAIL on the same response.
+		// Look for a defective balance on either side before handling missing answers.
 		for (const read of [ownerRead, spenderRead]) {
 			if (read.kind === "defect") {
 				return {
@@ -136,10 +104,7 @@ export const transferCheck = {
 				elapsed(),
 			);
 		}
-		// Refuse before submitting, on either side. Sending from the issuer
-		// mints rather than debits; sending to it burns rather than credits.
-		// Both leave a zero delta on a conformant contract, so submitting
-		// would spend a ledger close only to produce a disposable verdict.
+		// Issuer transfers mint or burn, so the issuer has no comparable balance.
 		if (beforeOwner === ISSUER_SENTINEL_BALANCE) {
 			return unverifiable(
 				"holder is the asset issuer (balance reads i64::MAX); sending from an issuer mints rather than debits, so the delta proves nothing — point OWNER_SECRET at a holding account",
@@ -164,8 +129,6 @@ export const transferCheck = {
 		});
 
 		if (submitted.kind === "timeout") {
-			// The hash goes in evidence, not only in prose: a report consumer
-			// reads fields, and needs it to look up what happened.
 			return {
 				...transferMeta,
 				status: "UNVERIFIABLE",
@@ -179,8 +142,6 @@ export const transferCheck = {
 			};
 		}
 		if (submitted.kind === "restore") {
-			// Archived state, not a refusal — the call never executed. Reads
-			// report this the same way; a write must not call it a verdict.
 			return unverifiable(
 				"archived state must be restored before this call can execute",
 				elapsed(),
@@ -188,9 +149,6 @@ export const transferCheck = {
 			);
 		}
 		if (submitted.kind === "rejected") {
-			// Reached the ledger and died there — fee, sequence race or an
-			// expired footprint. None of that reached the contract's logic, so
-			// a FAIL here would accuse it of a refusal it never made.
 			if (submitted.settled) {
 				return unverifiable(SETTLED_FAILURE_ACTUAL, elapsed(), {
 					error: submitted.diagnostics,
@@ -220,9 +178,24 @@ export const transferCheck = {
 			};
 		}
 
-		// The transfer has applied, so a failed after-read must not discard
-		// the hash: letting the throw reach the runner reports SKIPPED with
-		// no evidence of a transfer that really happened.
+		if (isFeeAssetContract(ctx.contractId, ctx.networkPassphrase)) {
+			return assessNativeTransfer(
+				transferMeta,
+				EXPECTED,
+				submitted,
+				[
+					{ label: "holder", address: owner.address, delta: -TRANSFER_AMOUNT },
+					{
+						label: "recipient",
+						address: spender.address,
+						delta: TRANSFER_AMOUNT,
+					},
+				],
+				elapsed(),
+			);
+		}
+
+		// Preserve the settled hash when a later balance read fails.
 		const before = { holder: beforeOwner, recipient: beforeSpender };
 		let afterOwner: QuantityRead | null = null;
 		let afterSpender: QuantityRead | null = null;
@@ -249,9 +222,6 @@ export const transferCheck = {
 					: afterSpender?.kind === "defect"
 						? afterSpender
 						: null;
-			// A defect after the transfer is the same defect as before it:
-			// balanceCheck FAILs this response, and so does the prelude above.
-			// Only a genuine non-answer leaves us without a verdict.
 			return {
 				...transferMeta,
 				status: reason === null ? "UNVERIFIABLE" : "FAIL",
@@ -285,18 +255,7 @@ export const transferCheck = {
 				},
 			],
 			[
-				// The holder signs this call, so it is also the transaction's
-				// source account. When the token under test is the asset fees
-				// are paid in — the native XLM SAC — its balance moves by the
-				// fee as well as by the transfer, and the difference is not
-				// something this check can attribute. Gated on the asset
-				// itself: on any other token the fee leaves this balance
-				// alone, and a shortfall is the contract's own doing.
-				{
-					label: "holder",
-					delta: -TRANSFER_AMOUNT,
-					paysFees: isFeeAssetContract(ctx.contractId, ctx.networkPassphrase),
-				},
+				{ label: "holder", delta: -TRANSFER_AMOUNT },
 				{ label: "recipient", delta: TRANSFER_AMOUNT },
 			],
 			writeEvidence(submitted, before, after),

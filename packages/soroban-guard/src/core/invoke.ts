@@ -142,9 +142,18 @@ export interface HistoryProgress {
 	readonly unidentified?: true;
 }
 
+/** Keep decoded XDR out of serialized outcomes. */
+export const RESULT_META = Symbol("resultMeta");
+
+interface AppliedReceipt {
+	readonly kind: "applied";
+	readonly ledger: number;
+	readonly [RESULT_META]?: xdr.TransactionMeta;
+}
+
 /** What one lookup of a sent transaction establishes. */
 export type Lookup =
-	| { readonly kind: "applied"; readonly ledger: number }
+	| AppliedReceipt
 	/** Included in a ledger, and failed there. */
 	| { readonly kind: "failed"; readonly ledger?: number }
 	/** Proven from the ledger history: it did not apply and never will. */
@@ -172,7 +181,13 @@ function receipt(
 	seen: rpc.Api.GetTransactionResponse | undefined,
 ): Lookup | undefined {
 	if (seen?.status === rpc.Api.GetTransactionStatus.SUCCESS) {
-		return { kind: "applied", ledger: seen.ledger };
+		return {
+			kind: "applied",
+			ledger: seen.ledger,
+			...(seen.resultMetaXdr === undefined
+				? {}
+				: { [RESULT_META]: seen.resultMetaXdr }),
+		};
 	}
 	if (seen?.status === rpc.Api.GetTransactionStatus.FAILED) {
 		return seen.ledger === undefined
@@ -210,6 +225,7 @@ interface Applied {
 	readonly hashes: readonly string[];
 	readonly succeeded: boolean;
 	readonly unreadable: boolean;
+	readonly resultMeta?: xdr.TransactionMeta;
 }
 
 /**
@@ -221,7 +237,10 @@ interface Applied {
  * pair could wrap the transaction being looked for; so could one whose
  * hash the SDK did not render as hex, which nothing here can compare.
  */
-function appliedFrom(pair: xdr.TransactionResultPair): Applied {
+function appliedFrom(
+	pair: xdr.TransactionResultPair,
+	resultMeta: xdr.TransactionMeta | undefined,
+): Applied {
 	const outcome = pair.result.result;
 	const rendered = [String(pair.transactionHash)];
 	let succeeded = false;
@@ -244,6 +263,7 @@ function appliedFrom(pair: xdr.TransactionResultPair): Applied {
 		hashes,
 		succeeded,
 		unreadable: innerUnread || hashes.length < rendered.length,
+		...(succeeded && resultMeta !== undefined ? { resultMeta } : {}),
 	};
 }
 
@@ -271,7 +291,9 @@ function appliedIn(
 		if (
 			toHex(hash(encoded)) === String(ledger.headerXdr.header.txSetResultHash)
 		) {
-			return results.map(appliedFrom);
+			return close.txProcessing.map((tx) =>
+				appliedFrom(tx.result, tx.txApplyProcessing),
+			);
 		}
 	} catch {
 		// Unreadable XDR cannot establish absence.
@@ -371,7 +393,13 @@ async function searchHistory(
 			// Without one, a result that cannot be identified could be it.
 			if (found !== undefined) {
 				return found.succeeded
-					? { kind: "applied", ledger: next }
+					? {
+							kind: "applied",
+							ledger: next,
+							...(found.resultMeta === undefined
+								? {}
+								: { [RESULT_META]: found.resultMeta }),
+						}
 					: { kind: "failed", ledger: next };
 			}
 			if (applied.some((tx) => tx.unreadable)) {
@@ -508,11 +536,7 @@ async function untilCaughtUp<T>(
 
 /** The outcome of sending a signed transaction and following it. */
 export type SendOutcome =
-	| {
-			readonly kind: "applied";
-			readonly txHash: string;
-			readonly ledger: number;
-	  }
+	| (AppliedReceipt & { readonly txHash: string })
 	| {
 			readonly kind: "failed";
 			readonly txHash: string;
@@ -799,11 +823,7 @@ export type InvokeResult =
  * UNVERIFIABLE rather than FAIL.
  */
 export type SubmitResult =
-	| {
-			readonly kind: "applied";
-			readonly txHash: string;
-			readonly ledger: number;
-	  }
+	| Extract<SendOutcome, { kind: "applied" }>
 	| {
 			readonly kind: "rejected";
 			readonly diagnostics: string;
@@ -1188,11 +1208,7 @@ export async function submitWrite(
 	);
 	switch (outcome.kind) {
 		case "applied":
-			return {
-				kind: "applied",
-				txHash: outcome.txHash,
-				ledger: outcome.ledger,
-			};
+			return outcome;
 		case "failed":
 			// The receipt establishes failure on-chain. Attributing it to the
 			// contract requires separate evidence.
