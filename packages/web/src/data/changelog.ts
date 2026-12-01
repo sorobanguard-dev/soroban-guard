@@ -1,15 +1,6 @@
 import source from "../../../../CHANGELOG.md?raw";
 import { type Block, blocks } from "./markdown.ts";
 
-/**
- * The version notes in CHANGELOG.md, read at build time.
- *
- * The file is the single source: the page is rebuilt from it on every
- * deploy, so it cannot say something the repository does not. Two parts of
- * the file are left out on purpose — the preamble, which is instructions
- * for whoever writes the next entry, and an `[Unreleased]` section with
- * nothing in it, which to a reader looks like a release that shipped empty.
- */
 export interface Release {
 	readonly version: string;
 	/** ISO date as written in the heading; absent for `Unreleased`. */

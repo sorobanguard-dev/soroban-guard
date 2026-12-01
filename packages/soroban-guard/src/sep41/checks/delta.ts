@@ -1,14 +1,4 @@
-/**
- * How a write check turns a before/after pair into a verdict.
- *
- * The write counterpart to read-outcome.ts. A read check judges one returned
- * value; a write check observes state, changes it, observes again, and judges
- * the difference. That pairing is also the evidence — a report saying
- * "holder -1, recipient +1, tx a6eecb…, ledger 4738627" is reviewable in a
- * way "PASS" is not.
- *
- * Nothing here touches the network. Give it the numbers and it decides.
- */
+/** Compare the balance or allowance changes observed for a write. */
 import type { SubmitResult } from "../../core/invoke.ts";
 import type { CheckResult } from "../../core/types.ts";
 import type { CheckMeta } from "./shared.ts";
@@ -25,14 +15,7 @@ export interface Expectation {
 	readonly delta: bigint;
 }
 
-/**
- * Build the evidence bundle for a settled write.
- *
- * `after` is omitted rather than filled with placeholders when the
- * post-state could not be read: `Evidence.after` is optional, and its
- * absence says "no after-state was observed". Stringifying a failed read
- * would instead report a non-number as if it were a balance.
- */
+/** Use decimal strings for quantities. Omit `after` when the post-state is unavailable. */
 export function writeEvidence(
 	submitted: Extract<SubmitResult, { kind: "applied" }>,
 	before: Readonly<Record<string, bigint>>,
@@ -57,13 +40,7 @@ export function writeEvidence(
 	};
 }
 
-/**
- * Judge observed movements against what the clause requires.
- *
- * PASS only when every expectation is met exactly. Exactness is deliberate:
- * SEP-41 gives transfer no fee semantics, so a token that credits less than
- * it debits is non-conformant, not merely unusual.
- */
+/** An observed mismatch takes precedence over an unavailable observation. */
 export function assertDeltas(
 	meta: CheckMeta,
 	expected: string,
@@ -74,7 +51,6 @@ export function assertDeltas(
 	missingEvidence?: string,
 ): CheckResult {
 	if (expectations.length === 0) {
-		// Unreachable today; fail loud, never vacuous-PASS.
 		throw new RangeError("assertDeltas needs at least one expectation");
 	}
 	const mismatches: string[] = [];

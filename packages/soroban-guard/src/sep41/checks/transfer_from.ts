@@ -1,27 +1,6 @@
 /**
- * SEP-41 §transfer_from — a spender moves the holder's balance on their
- * behalf, consuming the allowance that authorised it.
- *
- * Three quantities move at once, and all three are asserted: the holder is
- * debited, the recipient credited, and the allowance drawn down by the same
- * amount. That last one is what distinguishes this from transfer — a
- * contract that moved the tokens but left the allowance untouched has
- * granted an unlimited permit, which is a drain waiting to happen.
- *
- * The allowance is established by this check rather than assumed. Depending
- * on approve having run first would make an approve failure surface as a
- * transfer_from verdict, and would stop either check from running alone.
- * So a setup approval is submitted first, and its failure reports
- * UNVERIFIABLE — a fact about the run, not about transfer_from.
- *
- * Signed by the spender, not the holder: `spender.require_auth()` is what
- * the clause specifies, so `SPENDER_SECRET` is what this needs.
- *
- * Non-atomic, and more so than transfer: this spans seven reads and two submissions
- * across separate ledger states, with no snapshot read available. Other
- * activity on either address in that window shifts a quantity the check did
- * not move, and the exact-delta assertion reads it as the contract losing or
- * inventing value. Use addresses dedicated to the run.
+ * Checks a spender-signed transfer and the accompanying allowance draw-down.
+ * A standalone run establishes an allowance if the existing one is insufficient.
  */
 import { addressArg, amountArg } from "../../core/invoke.ts";
 import type { CheckResult } from "../../core/types.ts";
@@ -89,9 +68,6 @@ export const transferFromCheck = {
 		}
 
 		const { owner, spender } = ctx.parties;
-		// Two signers, two reasons. The holder's key creates the allowance;
-		// the spender's key exercises it. Stated together so an operator
-		// learns both requirements in one run rather than two.
 		if (owner.signer === undefined || spender.signer === undefined) {
 			return unverifiable(
 				"transfer_from needs both keys: OWNER_SECRET to grant the allowance and SPENDER_SECRET to spend it",
@@ -113,9 +89,6 @@ export const transferFromCheck = {
 				elapsed(),
 			);
 		}
-		// The spender is also the recipient here, and a generated address's
-		// key is discarded at exit — so the move would burn the unit rather
-		// than relocate it. Same guard transfer makes, for the same reason.
 		if (spender.isThrowaway) {
 			return unverifiable(
 				"the spender was generated for this run and its key is discarded at exit; set SPENDER_ADDRESS to an account you control before moving real balance",
@@ -125,9 +98,7 @@ export const transferFromCheck = {
 
 		const beforeOwner = await readBalance(ctx, owner.address);
 		const beforeSpender = await readBalance(ctx, spender.address);
-		// Defects first across both reads (transfer.ts precedent): a missing
-		// answer on one must not mask a defect on the other — the contract
-		// is at fault in exactly one of those cases.
+		// A known defect takes precedence over a missing read.
 		for (const read of [beforeOwner, beforeSpender]) {
 			if (read.kind === "defect") {
 				return failed(
@@ -145,9 +116,6 @@ export const transferFromCheck = {
 		if (spenderProblem !== null) {
 			return spenderProblem;
 		}
-		// Unreachable — baselineProblem returned above for every non-value
-		// kind — but it is what narrows the union for the reads below, so it
-		// stays. Removing it costs eight type errors, not one dead branch.
 		if (beforeOwner.kind !== "value" || beforeSpender.kind !== "value") {
 			return unverifiable("balances unreadable", elapsed());
 		}
@@ -169,13 +137,7 @@ export const transferFromCheck = {
 		const native = isFeeAssetContract(ctx.contractId, ctx.networkPassphrase);
 		let holderBaseline = beforeOwner.amount;
 
-		// Setup, not assertion: the allowance has to exist before there is
-		// anything to consume. A failure here says nothing about
-		// transfer_from, so it never reaches a verdict.
 		const seeded = await readAllowance(ctx, owner.address, spender.address);
-		// A defective allowance() is the contract's fault whether it is read
-		// for setup or for assertion — allowanceCheck FAILs the same
-		// response, and one contract must not get two answers in one run.
 		const seededProblem = baselineProblem(seeded, elapsed);
 		if (seededProblem !== null) {
 			return seededProblem;
@@ -183,28 +145,9 @@ export const transferFromCheck = {
 		if (seeded.kind !== "value") {
 			return unverifiable("allowance unreadable", elapsed());
 		}
-		// Consume a standing allowance rather than replacing it. SEP-41's
-		// approve overrides, so seeding over an operator's real grant of
-		// 5000 would leave 1, then spend it to 0 — destroying something we
-		// were only borrowing. Spending one unit of it instead is the same
-		// assertion and leaves 4999 behind.
-		//
-		// The caveat this cannot check: allowance() returns the amount but
-		// not its live_until_ledger, so a standing grant that expires before
-		// the submit lands reads as sufficient and is then refused. That
-		// refusal reports UNVERIFIABLE via the setup path below rather than
-		// accusing the contract.
-		// Whether this run established the allowance itself is answered by
-		// the registry, not by whether setup ran just now: an earlier
-		// check's approval (approve runs first in the suite) is as fresh
-		// as one this check just watched land, while a standing grant from
-		// elsewhere may have expired — allowance() returns the amount but
-		// never its live_until_ledger.
+		// Use a sufficient standing allowance to avoid overwriting the existing grant.
 		if (seeded.amount < MOVE_AMOUNT) {
 			const approval = await submitApproval(ctx, MOVE_AMOUNT, seeded.ledger);
-			// A setup timeout names its hash in evidence rather than the
-			// error slot: the approval may yet apply, and a reader has to
-			// be able to look it up.
 			if (approval.kind === "timeout" && approval.txHash !== "") {
 				return {
 					...transferFromMeta,
@@ -223,7 +166,6 @@ export const transferFromCheck = {
 					setupEvidence(approval),
 				);
 			}
-			// Start the balance comparison after any setup approval.
 			if (!native) {
 				const refreshedOwner = await readBalance(ctx, owner.address);
 				if (refreshedOwner.kind !== "value") {
@@ -266,7 +208,6 @@ export const transferFromCheck = {
 				addressArg(spender.address),
 				amountArg(MOVE_AMOUNT),
 			],
-			// The spender authorises this, not the holder.
 			signer: spender.signer,
 		});
 
@@ -296,9 +237,6 @@ export const transferFromCheck = {
 			);
 		}
 		if (submitted.kind === "rejected") {
-			// Reached the ledger and died there — fee, sequence race or an
-			// expired footprint. None of that reached the contract's logic, so
-			// a FAIL here would accuse it of a refusal it never made.
 			if (submitted.settled) {
 				return unverifiable(SETTLED_FAILURE_ACTUAL, elapsed(), {
 					error: submitted.diagnostics,
@@ -317,12 +255,7 @@ export const transferFromCheck = {
 					submitted.diagnostics,
 				);
 			}
-			// A refusal against a grant this run did not create is not evidence:
-			// it predates the run and may have expired, and allowance() shows
-			// the amount but never its live_until_ledger, so expiry reads
-			// exactly like refusal. Only a suite-established allowance is one
-			// the contract is answerable for — the FAIL below keeps its claim
-			// because this branch is the only way to reach it.
+			// allowance() omits expiry. A refusal against an older grant may mean it lapsed.
 			if (
 				!ctx.establishedAllowances.has(grantKey(owner.address, spender.address))
 			) {
@@ -368,9 +301,7 @@ export const transferFromCheck = {
 		}
 
 		const settled = writeEvidence(submitted, before);
-		// The transfer has applied, so a failed after-read must not discard
-		// the hash: letting the throw reach the runner reports SKIPPED with
-		// no evidence of a transfer that really happened.
+		// Preserve the settled hash when a later state read fails.
 		let afterOwner: QuantityRead;
 		let afterSpender: QuantityRead;
 		let afterAllowance: QuantityRead;
@@ -414,8 +345,6 @@ export const transferFromCheck = {
 			};
 		}
 
-		// The allowance draw-down is the clause's distinguishing requirement:
-		// moving the tokens without consuming it leaves a standing permit.
 		return assertDeltas(
 			transferFromMeta,
 			EXPECTED,

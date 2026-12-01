@@ -19,11 +19,9 @@ log, not here.
 
 ### Fixed
 
-- Native XLM transfers, delegated transfers, zero transfers, and self-transfers
-  use the settled operation's balance changes. Network fees no longer obscure
-  their verdicts. An observed wrong delta produces FAIL even if another
-  balance change is missing. Missing evidence without a proven violation
-  produces UNVERIFIABLE.
+- Native XLM transfer checks use the settled operation's balance changes,
+  excluding network fees. A wrong delta produces FAIL even when other
+  evidence is missing. Missing evidence alone produces UNVERIFIABLE.
 
 ## [0.5.1] — 2026-11-25
 

@@ -13,13 +13,6 @@ import { type CheckStatus, STATUS_GLYPH } from "soroban-guard/src/core/types.ts"
 import Base from "../layouts/Base.astro";
 
 const EXPLORER_TX = "https://stellar.expert/explorer/testnet/tx/";
-/**
- * A matrix of named contracts, read from committed CLI reports and bound to the rows of
- * check-reference so neither page can drift from the other: the reference
- * listing a check the runs do not cover here — or the converse — fails
- * the build instead of showing a table whose row label and cells refer to
- * different checks.
- */
 interface RefEntry {
 	readonly id: string;
 	readonly member: string;
@@ -35,8 +28,7 @@ for (const group of CHECK_REFERENCE.groups) {
 		refCount += 1;
 	}
 }
-// Same length is not the same set: a duplicated id in the run order would
-// match the count while leaving a reference check without a row.
+// Require a comparison row for every check in the reference.
 if (refCount !== RUN_ORDER.length || new Set(RUN_ORDER).size !== refCount) {
 	throw new Error(
 		`/results: check-reference lists ${refCount} checks, the run table expects ${RUN_ORDER.length}; neither page should render a stale check set`,
@@ -50,7 +42,7 @@ const rows = RUN_ORDER.map((id) => {
 	return ref;
 });
 
-/** Cells carry a word as well as a glyph: a bare ✓ tells a screen reader nothing. */
+/** Status text for screen readers. */
 const SR_LABEL: Record<CheckStatus, string> = {
 	PASS: "passed",
 	FAIL: "failed",
@@ -195,8 +187,6 @@ const description = `SEP-41 conformance of ${CONFORMANCE_RUNS.length} testnet co
 												<span class="sr-only">{SR_LABEL[cell.status]}</span>
 											</>
 										);
-										// A write links to the transaction it settled, so a
-										// verdict can be checked on the ledger, not taken on trust.
 										return (
 											<td data-v={cell.status} title={cell.actual}>
 												{cell.txHash === undefined ? (
@@ -250,13 +240,8 @@ const description = `SEP-41 conformance of ${CONFORMANCE_RUNS.length} testnet co
 			<h2>Run them yourself</h2>
 			<p>
 				These reports came from a locally packed CLI. The commands below
-				use the matching npm version once it’s available.
-			</p>
-			<p>
-				The four were live on testnet on {CONFORMANCE_DATE}. Testnet is
-				reset from time to time, and the two example tokens, compiled at the
-				commits listed above and deployed for this page, go with it; the
-				asset contracts are the network's own.
+				use the matching version from npm once published. Testnet resets
+				can remove the example token deployments.
 			</p>
 			<p>
 				Use funded holder and spender addresses to exercise the reads
