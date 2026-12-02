@@ -10,6 +10,7 @@
 import { errorText } from "soroban-guard/src/core/error-text.ts";
 import { renderJsonReport } from "soroban-guard/src/core/json-report.ts";
 import { renderMarkdownReport } from "soroban-guard/src/core/md-report.ts";
+import { reportOverview } from "soroban-guard/src/core/report-overview.ts";
 import {
 	type CheckResult,
 	STATUS_GLYPH,
@@ -69,7 +70,10 @@ const walletState = el<HTMLParagraphElement>("wallet-state");
 const report = el<HTMLElement>("report");
 const progress = el<HTMLParagraphElement>("progress");
 const rows = el<HTMLOListElement>("rows");
-const summary = el<HTMLParagraphElement>("summary");
+const overview = el<HTMLElement>("report-overview");
+const summary = el<HTMLHeadingElement>("summary");
+const summaryMeta = el<HTMLParagraphElement>("summary-meta");
+const highlights = el<HTMLUListElement>("report-highlights");
 const copyMarkdown = el<HTMLButtonElement>("copy-md");
 const copyJson = el<HTMLButtonElement>("copy-json");
 const useDemoButton = el<HTMLButtonElement>("use-demo");
@@ -610,6 +614,7 @@ function renderRow(result: CheckResult): HTMLLIElement {
 	const row = document.createElement("li");
 	row.className = "row landing";
 	row.dataset.v = result.status;
+	row.id = `live-check-${checkAnchor(result.id)}`;
 
 	const glyph = document.createElement("span");
 	glyph.className = "g";
@@ -635,6 +640,10 @@ function renderRow(result: CheckResult): HTMLLIElement {
 		qualifier.textContent = shown.qualifier;
 		id.append(qualifier);
 	}
+	const status = document.createElement("span");
+	status.className = "row-state";
+	status.textContent = result.status.replaceAll("_", " ");
+	id.append(status);
 
 	const actual = document.createElement("span");
 	actual.className = "said";
@@ -660,8 +669,9 @@ function renderRow(result: CheckResult): HTMLLIElement {
 	const why = document.createElement("button");
 	why.className = "why";
 	why.type = "button";
-	why.textContent = "WHY";
+	why.textContent = "Details";
 	why.setAttribute("aria-expanded", "false");
+	why.setAttribute("aria-label", `Details for ${checkAnchor(result.id)}`);
 
 	const drawer = document.createElement("div");
 	drawer.className = "drawer";
@@ -678,6 +688,25 @@ function renderRow(result: CheckResult): HTMLLIElement {
 	const expectedValue = document.createElement("dd");
 	expectedValue.textContent = result.expected;
 	list.append(expectedTerm, expectedValue);
+
+	const { before, after, ledger } = result.evidence;
+	for (const key of new Set([
+		...Object.keys(before ?? {}),
+		...Object.keys(after ?? {}),
+	])) {
+		const term = document.createElement("dt");
+		term.textContent = `${key} (base units)`;
+		const value = document.createElement("dd");
+		value.textContent = `${before?.[key] ?? "—"} → ${after?.[key] ?? "—"}`;
+		list.append(term, value);
+	}
+	if (ledger !== undefined) {
+		const term = document.createElement("dt");
+		term.textContent = "Ledger";
+		const value = document.createElement("dd");
+		value.textContent = String(ledger);
+		list.append(term, value);
+	}
 
 	if (failure !== "") {
 		const errorTerm = document.createElement("dt");
@@ -718,23 +747,44 @@ function renderRow(result: CheckResult): HTMLLIElement {
 		const open = !drawer.hidden;
 		drawer.hidden = open;
 		why.setAttribute("aria-expanded", String(!open));
-		why.textContent = open ? "WHY" : "HIDE";
+		why.textContent = open ? "Details" : "Hide";
 	});
 
 	row.append(glyph, id, actual, why, drawer);
 	return row;
 }
 
-function renderSummary(
-	results: readonly CheckResult[],
-	exitCode: number,
-): void {
-	const tally = (status: CheckResult["status"]) =>
-		results.filter((result) => result.status === status).length;
-	summary.textContent =
-		`${tally("PASS")} pass, ${tally("FAIL")} fail, ${tally("SKIPPED")} skipped, ` +
-		`${tally("UNVERIFIABLE")} unverifiable, ${tally("NOT_IMPLEMENTED")} not implemented ` +
-		`(${results.length} checks) — exit ${exitCode}`;
+function renderSummary(results: readonly CheckResult[]): void {
+	const {
+		label,
+		exitCode,
+		counts,
+		findings,
+		unassessed,
+		passed,
+		coverageNote,
+	} = reportOverview(results);
+	overview.dataset.verdict =
+		exitCode === 1 ? "fail" : exitCode === 0 && passed > 0 ? "pass" : "unknown";
+	overview.hidden = false;
+	summary.textContent = label;
+	const totals = [...counts, `exit ${exitCode}`].join(" · ");
+	summaryMeta.textContent =
+		coverageNote === undefined ? totals : `${totals}. ${coverageNote}`;
+
+	const issues = [...findings, ...unassessed].slice(0, 3);
+	highlights.replaceChildren(
+		...issues.map((result) => {
+			const item = document.createElement("li");
+			const link = document.createElement("a");
+			const check = checkAnchor(result.id);
+			link.href = `#live-check-${check}`;
+			link.textContent = check;
+			item.append(link, ` — ${forBrowser(result.actual)}`);
+			return item;
+		}),
+	);
+	highlights.hidden = issues.length === 0;
 }
 
 form.addEventListener("submit", async (event) => {
@@ -830,7 +880,7 @@ form.addEventListener("submit", async (event) => {
 	refreshFaucet();
 	report.hidden = false;
 	rows.replaceChildren();
-	summary.textContent = "";
+	overview.hidden = true;
 	progress.textContent = "Preparing…";
 	setWalletState(`Connected as ${connected}`, "ready");
 
@@ -948,7 +998,7 @@ form.addEventListener("submit", async (event) => {
 		lastRanAt = new Date().toISOString();
 		progress.textContent = "";
 		rows.replaceChildren(...outcome.results.map(renderRow));
-		renderSummary(outcome.results, outcome.exitCode);
+		renderSummary(outcome.results);
 		// The temporary second account's units go back to the holder; say
 		// whether they did, since they were the visitor's to begin with.
 		if (outcome.cleanup !== undefined) {
@@ -971,7 +1021,7 @@ form.addEventListener("submit", async (event) => {
 		// unreachable node, a refused connection. It is not a verdict, so it
 		// is reported as a failure of this page rather than of the contract.
 		progress.textContent = "";
-		summary.textContent = "";
+		overview.hidden = true;
 		setWalletState(`Could not run: ${errorText(error)}`, "error");
 	} finally {
 		running = false;

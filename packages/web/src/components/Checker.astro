@@ -34,19 +34,16 @@ import "../styles/report.css";
 	*/}
 	<form id="run-form" class="panel" novalidate>
 		<div class="warn" role="note">
-			<h3>Before you run this</h3>
+			<h2>Before you run</h2>
 			<ul>
 				<li>
-					<strong>It signs real transactions.</strong> Each write is one
-					approval prompt in Varial, and <code>burn</code> and{" "}
-					<code>burn_from</code> destroy a unit for good.
+					Approve writes in Varial. <code>burn</code> and{" "}
+					<code>burn_from</code> each destroy one base unit.
 				</li>
 				<li>
-					<strong>Your wallet needs testnet XLM and a balance of the token.</strong>{" "}
-					A classic Stellar asset also needs a trustline. On the demo token,
-					the faucet button supplies the balance. A row of{" "}
-					<code>UNVERIFIABLE</code> usually means an unfunded wallet rather
-					than a faulty contract.
+					Your wallet needs Testnet XLM, a token balance, and a trustline
+					if you’re checking an issued Stellar asset. The demo faucet supplies
+					a token balance.
 				</li>
 			</ul>
 		</div>
@@ -65,12 +62,10 @@ import "../styles/report.css";
 					required
 				/>
 				<p id="contract-hint" class="hint">
-					56 characters, starting with <code>C</code>. No token of your own?{" "}
+					56 characters, starting with <code>C</code>.{" "}
 					<button type="button" id="use-demo" class="inline-action">
 						Use the demo token
-					</button>{" "}
-					— the vulnerable fixture, with a faucet so any wallet can run all
-					sixteen.
+					</button>
 				</p>
 			</div>
 
@@ -88,12 +83,9 @@ import "../styles/report.css";
 					aria-describedby="spender-hint"
 				/>
 				<p id="spender-hint" class="hint">
-					A second account to receive transfers and hold allowances. Leave it
-					empty and the page tries to create a temporary one for the run, signs
-					as it, and at the end tries to send any units it received back to your
-					wallet. If it cannot be set up, the run goes ahead without it.
-					Name an address here instead and the four checks that must be signed
-					by the spender say what they would need.
+					Leave blank to let the checker set up a temporary signer. It
+					tries to return tokens it receives after the run, except native
+					XLM. A supplied address can receive transfers but cannot sign.
 				</p>
 			</div>
 		</div>
@@ -125,15 +117,17 @@ import "../styles/report.css";
 	</form>
 
 	<div id="report" class="live-report" hidden>
-		<p id="progress" class="state" role="status" aria-live="polite"></p>
-		<ol id="rows" class="rows"></ol>
-		<!-- The tally is the run's answer; announcing it means a screen
-		     reader hears the verdict without hunting for it. -->
-		<p id="summary" class="state" role="status" aria-live="polite"></p>
-		<div class="actions">
-			<button type="button" id="copy-md" class="btn ghost">Copy CHECKS.md</button>
-			<button type="button" id="copy-json" class="btn ghost">Copy JSON</button>
+		<div id="report-overview" class="overview" hidden>
+			<h2 id="summary" aria-live="polite"></h2>
+			<p id="summary-meta" class="summary-meta"></p>
+			<ul id="report-highlights" class="highlights" hidden></ul>
+			<div class="actions">
+				<button type="button" id="copy-md" class="btn ghost">Copy CHECKS.md</button>
+				<button type="button" id="copy-json" class="btn ghost">Copy JSON</button>
+			</div>
 		</div>
+		<p id="progress" class="state" role="status" aria-live="polite"></p>
+		<ol id="rows" class="rows" aria-label="All check results"></ol>
 	</div>
 </section>
 
@@ -153,6 +147,7 @@ import "../styles/report.css";
 	 */
 	.panel {
 		display: grid;
+		grid-template-columns: minmax(0, 1fr);
 		gap: var(--space-6);
 		background: var(--raised);
 		border-radius: var(--radius-card);
@@ -201,7 +196,7 @@ import "../styles/report.css";
 		padding: var(--space-4) 18px;
 	}
 
-	.warn h3 {
+	.warn h2 {
 		margin: 0 0 10px;
 		font-size: 14px;
 		font-weight: 500;
@@ -238,22 +233,19 @@ import "../styles/report.css";
 		background: rgba(251, 191, 36, 0.5);
 	}
 
-	.warn strong {
-		color: var(--ink);
-		font-weight: 500;
-	}
-
 	.warn code {
 		color: var(--unverifiable);
 	}
 
 	.fields {
 		display: grid;
+		grid-template-columns: minmax(0, 1fr);
 		gap: var(--space-6);
 	}
 
 	.field {
 		display: grid;
+		grid-template-columns: minmax(0, 1fr);
 		gap: 7px;
 	}
 
@@ -333,7 +325,7 @@ import "../styles/report.css";
 		cursor: pointer;
 		background: var(--ink);
 		color: var(--void);
-		white-space: nowrap;
+		overflow-wrap: anywhere;
 	}
 
 	.btn.ghost {
@@ -393,7 +385,7 @@ import "../styles/report.css";
 		margin: 0;
 		font-size: 12.5px;
 		color: var(--dim);
-		word-break: break-all;
+		overflow-wrap: anywhere;
 	}
 
 	.state[data-tone="error"] {
@@ -420,6 +412,60 @@ import "../styles/report.css";
 		background: var(--raised);
 		border-radius: var(--radius-card);
 		padding: var(--space-6);
+	}
+
+	.overview {
+		padding-bottom: var(--space-4);
+		border-bottom: 1px solid var(--edge);
+	}
+
+	.overview h2 {
+		font-size: clamp(24px, 4vw, 34px);
+		line-height: 1.12;
+		letter-spacing: -0.025em;
+		margin: 0 0 var(--space-2);
+	}
+
+	.overview[data-verdict="pass"] h2 {
+		color: var(--pass);
+	}
+
+	.overview[data-verdict="fail"] h2 {
+		color: var(--fail);
+	}
+
+	.overview[data-verdict="unknown"] h2 {
+		color: var(--unverifiable);
+	}
+
+	.summary-meta {
+		color: var(--dim);
+		font-variant-numeric: tabular-nums;
+		margin: 0 0 var(--space-4);
+	}
+
+	.highlights {
+		margin: 0 0 var(--space-4);
+		padding-left: var(--space-6);
+		overflow-wrap: anywhere;
+	}
+
+	.highlights :global(li) {
+		margin-top: var(--space-2);
+	}
+
+	.highlights :global(a) {
+		color: var(--ink);
+		text-underline-offset: 3px;
+	}
+
+	#progress:empty,
+	.rows:empty {
+		display: none;
+	}
+
+	.rows :global(.row) {
+		scroll-margin-top: var(--space-6);
 	}
 
 	/* The live rows reuse the report's global rules; this only removes the
