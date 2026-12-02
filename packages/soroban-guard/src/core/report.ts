@@ -8,6 +8,7 @@
  * that could not reach the network must not be indistinguishable from a
  * contract that violated the spec.
  */
+import { terminalText } from "./ansi.ts";
 import {
 	type CheckResult,
 	type CheckStatus,
@@ -30,12 +31,12 @@ export function renderReport(input: ReportInput): string {
 	const lines = [`${input.standard} Conformance — ${input.contractId}`, ""];
 	for (const result of input.results) {
 		lines.push(
-			`  ${STATUS_GLYPH[result.status]} ${result.id}  ${result.actual}`,
+			`  ${STATUS_GLYPH[result.status]} ${result.id}  ${terminalText(result.actual)}`,
 		);
 		if (result.status !== "PASS") {
-			lines.push(`    expected: ${result.expected}`);
+			lines.push(`    expected: ${terminalText(result.expected)}`);
 			if (result.evidence.error !== undefined) {
-				lines.push(`    error: ${result.evidence.error}`);
+				lines.push(`    error: ${terminalText(result.evidence.error)}`);
 			}
 		}
 	}

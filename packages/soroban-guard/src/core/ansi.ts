@@ -44,6 +44,16 @@ export function visibleWidth(text: string): number {
 	return text.replace(/\u001B\[[0-9;]*m/g, "").length;
 }
 
+/**
+ * Text from outside the tool (contract strings, RPC diagnostics) made safe
+ * to print. C0/C1 controls (ESC starts colour and cursor sequences, and a
+ * newline would split one check across lines), line and paragraph
+ * separators, and bidi overrides that reorder what follows become a space.
+ */
+export function terminalText(text: string): string {
+	return text.replace(/(?:\p{Cc}|\p{Zl}|\p{Zp}|\p{Bidi_Control})+/gu, " ");
+}
+
 /** `padEnd` that measures printable width rather than raw length. */
 export function padVisible(text: string, width: number): string {
 	const gap = width - visibleWidth(text);
