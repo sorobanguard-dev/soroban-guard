@@ -9,6 +9,7 @@
  * how the context is assembled: the CLI reads secrets from the environment,
  * and this asks a wallet.
  */
+
 import {
 	Asset,
 	BASE_FEE,
@@ -20,6 +21,7 @@ import {
 	xdr,
 } from "@stellar/stellar-sdk";
 import { KeypairSigner, type Signer } from "@stellar/stellar-sdk/contract";
+import { errorText } from "soroban-guard/src/core/error-text.ts";
 import { fundAccountInLedger } from "soroban-guard/src/core/funding.ts";
 import {
 	addressArg,
@@ -259,7 +261,7 @@ export async function spenderParty(
 		// generated spender, this one has never been used.
 		return {
 			party: { address: Keypair.random().publicKey(), isThrowaway: true },
-			setupFailed: error instanceof Error ? error.message : String(error),
+			setupFailed: errorText(error),
 		};
 	}
 }
@@ -369,7 +371,7 @@ async function returnUnits(
 				};
 	} catch (error) {
 		return {
-			failed: error instanceof Error ? error.message : String(error),
+			failed: errorText(error),
 			retryable: true,
 		};
 	}

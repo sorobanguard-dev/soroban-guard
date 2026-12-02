@@ -23,6 +23,7 @@
  * indistinguishable here from one that honoured it. The amount is the whole
  * observable, and a PASS claims no more than that.
  */
+import { errorText } from "../../core/error-text.ts";
 import {
 	addressArg,
 	amountArg,
@@ -272,7 +273,7 @@ export const approveCheck = {
 				actual: "approval applied, but reading the allowance afterwards failed",
 				evidence: {
 					...evidence,
-					error: error instanceof Error ? error.message : String(error),
+					error: errorText(error),
 				},
 				durationMs: elapsed(),
 			};
@@ -405,7 +406,7 @@ export const approveCheck = {
 					"confirming approval applied, but reading the allowance afterwards failed",
 				evidence: {
 					...writeEvidence(confirmed, { allowance: after.amount }),
-					error: error instanceof Error ? error.message : String(error),
+					error: errorText(error),
 				},
 				durationMs: elapsed(),
 			};

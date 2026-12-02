@@ -18,6 +18,7 @@
  * holding, and a refusal on those grounds would be credited as a sign check
  * the contract never performed.
  */
+import { errorText } from "../../core/error-text.ts";
 import { addressArg, amountArg } from "../../core/invoke.ts";
 import type { CheckResult } from "../../core/types.ts";
 import type { Sep41Context } from "../context.ts";
@@ -224,7 +225,7 @@ export const negativeAmountTransferCheck = {
 					},
 					txHash: reading.txHash,
 					ledger: reading.ledger,
-					error: error instanceof Error ? error.message : String(error),
+					error: errorText(error),
 				},
 			);
 		}
@@ -242,7 +243,7 @@ export const negativeAmountTransferCheck = {
 			// The finding survives on the holder's side, so this must not
 			// throw — but the reason is kept rather than swallowed, the same
 			// way the holder's guarded read reports what stopped it.
-			recipientError = error instanceof Error ? error.message : String(error);
+			recipientError = errorText(error);
 		}
 		const recipientMoved =
 			afterRecipient?.kind === "value" &&

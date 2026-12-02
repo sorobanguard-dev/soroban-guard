@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { exitCodeFor } from "../../../src/core/report.ts";
 import { type CheckProgress, runSuite } from "../../../src/core/runner.ts";
 import type { Check, CheckResult, Suite } from "../../../src/core/types.ts";
 
@@ -89,6 +90,65 @@ describe("runSuite", () => {
 		expect(recorded?.actual).toBe("check did not complete");
 		expect(recorded?.evidence.error).toBe("RPC down");
 		expect(recorded?.durationMs).toEqual(expect.any(Number));
+	});
+
+	it("names the error class when a check throws something other than Error", async () => {
+		const suite: Suite<unknown> = {
+			standard: "TEST",
+			checks: [
+				stubCheck("bug", new TypeError("cannot read properties of undefined")),
+			],
+		};
+		const results = await runSuite(suite, undefined);
+		expect(results[0]?.status).toBe("SKIPPED");
+		expect(results[0]?.evidence.error).toBe(
+			"TypeError: cannot read properties of undefined",
+		);
+		expect(exitCodeFor(results)).toBe(2);
+	});
+
+	it("records the message of a plain-object rejection", async () => {
+		const suite: Suite<unknown> = {
+			standard: "TEST",
+			checks: [
+				{
+					...stubCheck("rpc", undefined),
+					run: () => Promise.reject({ code: -32600, message: "invalid key" }),
+				},
+			],
+		};
+		const results = await runSuite(suite, undefined);
+		expect(results[0]?.evidence.error).toBe("invalid key (code -32600)");
+	});
+
+	// The handler that records a failure must not fail itself: the rest of the
+	// suite still has to run.
+	it("keeps running when a thrown error's fields throw on read", async () => {
+		const hostile = new Error("unused");
+		Object.defineProperty(hostile, "name", {
+			get() {
+				throw new Error("name getter exploded");
+			},
+		});
+		Object.defineProperty(hostile, "message", {
+			get() {
+				throw new Error("message getter exploded");
+			},
+		});
+		const suite: Suite<unknown> = {
+			standard: "TEST",
+			checks: [
+				stubCheck("hostile", hostile),
+				stubCheck("next", passResult("next")),
+			],
+		};
+		const results = await runSuite(suite, undefined);
+		expect(results).toHaveLength(2);
+		expect(results[0]?.status).toBe("SKIPPED");
+		expect(results[0]?.evidence.error).toBe(
+			"an error whose details could not be read",
+		);
+		expect(results[1]?.status).toBe("PASS");
 	});
 
 	it("stringifies non-Error throws", async () => {
