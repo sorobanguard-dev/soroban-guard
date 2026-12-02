@@ -22,7 +22,7 @@ const LINKS = [
 // The full action label exceeds the space available on phones.
 const action =
 	page === "run"
-		? { href: "/#how", label: "Get the CLI", short: "Get the CLI" }
+		? { href: "/#how", label: "Get the CLI", short: "CLI" }
 		: { href: "/run", label: "Try it in your browser", short: "Try it" };
 
 ---
@@ -187,6 +187,13 @@ const action =
 	}
 
 	@media (max-width: 30rem) {
+		.masthead,
+		.end {
+			gap: var(--space-3);
+		}
+		.action {
+			padding-inline: var(--space-3);
+		}
 		.action .long {
 			display: none;
 		}
@@ -198,15 +205,6 @@ const action =
 	@media (max-width: 24rem) {
 		.masthead {
 			flex-wrap: wrap;
-			gap: var(--space-3);
-		}
-
-		.end {
-			gap: var(--space-3);
-		}
-
-		.action {
-			padding-inline: var(--space-3);
 		}
 	}
 </style>

@@ -9,7 +9,7 @@ import {
 	RECORDED_EXIT,
 	RECORDED_RUN,
 } from "../data/recorded-run.ts";
-import { displayId } from "../data/check-id.ts";
+import { CONFORMANCE_RUNS, CONFORMANCE_VERSION } from "../data/conformance-table.ts";
 import { NPM_URL, REPO_URL } from "../data/links.ts";
 import Base from "../layouts/Base.astro";
 
@@ -17,10 +17,6 @@ const title = "soroban-guard — SEP-41 conformance for Soroban tokens";
 const description =
 	"Check deployed SEP-41 tokens on Stellar testnet from your terminal or browser. Reports include verdicts and evidence from signed transactions.";
 
-/**
- * The five verdicts, in the order a reader meets them: the two that are
- * about the contract, then the three that are about the run.
- */
 const VERDICTS = [
 	{
 		key: "pass",
@@ -38,7 +34,7 @@ const VERDICTS = [
 		key: "unverifiable",
 		status: "UNVERIFIABLE" as const,
 		name: "Unverifiable",
-		text: "The run could not establish an answer — no counterparty key, an empty balance, a fee paid in the asset being measured. The contract is not implicated, and the row names what would turn it into a verdict.",
+		text: "The run could not establish an answer — no counterparty key, an empty balance, or missing transaction metadata. The contract is not implicated, and the row names what would turn it into a verdict.",
 	},
 	{
 		key: "skipped",
@@ -50,17 +46,10 @@ const VERDICTS = [
 		key: "not-implemented",
 		status: "NOT_IMPLEMENTED" as const,
 		name: "Not implemented",
-		text: "The contract does not expose the function at all. Absence and defect are different answers.",
+		text: "The contract's spec omits the function. A missing required function sets exit 1.",
 	},
 ];
 
-/**
- * Scope, as two lists: what the tool covers, then what it does not.
- *
- * Both halves are true and both belong here: the covered list says what a
- * pass is worth, the other says where it stops. Every claim is checked
- * against the README and the code.
- */
 const COVERS = [
 	{
 		name: "SEP-41 token interface",
@@ -95,30 +84,10 @@ const EXCLUDES = [
 	},
 ];
 
-/**
- * The terminal's contents, as tokens rather than markup.
- *
- * Built as data so each line renders as one element with no incidental
- * whitespace inside the `pre`, and so the typing animation has lines to
- * walk through.
- *
- * `kind` is the token's role: `c` a comment, `v` a variable name, `a` an
- * argument placeholder, and undefined for plain text. It is rendered as a
- * `tok-`-prefixed class, never bare — see the stylesheet for why.
- */
 type Token = { text: string; kind?: "c" | "v" | "a" };
 
 const TERMINAL: readonly (readonly Token[])[] = [
-	// `npx`, not a path into a clone: the package is on npm, so this runs
-	// with nothing installed. Seven lines exactly — the card reserves that
-	// height so the typing animation never shifts the section below it.
-	[{ text: "# start without keys on testnet", kind: "c" }],
-	[
-		{ text: "npx soroban-guard " },
-		{ text: "<contract-id>", kind: "a" },
-	],
-	[],
-	[{ text: "# check writes with a funded holder and spender", kind: "c" }],
+	[{ text: "# use a funded Testnet holder and spender", kind: "c" }],
 	[
 		{ text: "OWNER_SECRET", kind: "v" },
 		{ text: "=$(stellar keys secret owner) \\" },
@@ -130,132 +99,26 @@ const TERMINAL: readonly (readonly Token[])[] = [
 	[
 		{ text: "  npx soroban-guard " },
 		{ text: "<contract-id>", kind: "a" },
+		{ text: " \\" },
 	],
+	[{ text: "  --rpc-url https://soroban-testnet.stellar.org \\" }],
+	[{ text: "  --passphrase 'Test SDF Network ; September 2015'" }],
 ];
 
-/**
- * The "run it yourself" block: two real commands against a real contract.
- *
- * The contract is `fixtures/vulnerable-token`, the deployment the recorded
- * run above was taken from. The first command needs nothing and anyone can
- * run it: only the reads can answer without a key. The second is a full
- * run as the terminal prints it, taken on 2026-09-30 with the fixture's own
- * two keys. A visitor cannot repeat that one here — only the fixture's
- * admin can mint it, so nobody else holds a balance to move — which the
- * copy says plainly; against their own token, with their own keys, it is
- * the same command.
- *
- * The excerpt is from the final report, which uses full check IDs. The
- * fixture address must be updated after a testnet reset.
- */
-const TRY_COMMAND = `npx soroban-guard ${RECORDED_CONTRACT}`;
-const SHORT_CONTRACT = `${RECORDED_CONTRACT.slice(0, 8)}…${RECORDED_CONTRACT.slice(-7)}`;
-
-type OutLine =
-	| { kind: "group"; text: string }
-	| { kind: "row"; glyph: "✓" | "✗"; id: string; said: string }
-	| { kind: "more"; text: string };
-
-// The CLI pads ids to the widest one in the run.
-const ID_WIDTH = "sep41-transfer_from-unauthorized".length + 2;
-
-const FULL_RUN: readonly OutLine[] = [
-	{ kind: "group", text: "interface (3/3)" },
-	{ kind: "row", glyph: "✓", id: "sep41-decimals", said: "returned 7" },
-	{ kind: "row", glyph: "✓", id: "sep41-name", said: 'name is "Vulnerable Test Token"' },
-	{ kind: "row", glyph: "✓", id: "sep41-symbol", said: 'symbol is "VULN"' },
-	{ kind: "group", text: "behavior (6/13)" },
-	{ kind: "row", glyph: "✓", id: "sep41-balance", said: "balance is 1001" },
-	{
-		kind: "row",
-		glyph: "✓",
-		id: "sep41-transfer_from-unauthorized",
-		said: "an unauthorized spend was refused",
-	},
-	{
-		kind: "row",
-		glyph: "✗",
-		id: "sep41-transfer-self",
-		said: "the holder's balance moved from 1001 to 1002; debiting and crediting the same address must net zero, so a change means one side was applied without the other",
-	},
-	{
-		kind: "row",
-		glyph: "✗",
-		id: "sep41-transfer-negative-amount",
-		said: "a transfer of -1 succeeded; the holder gained, consistent with the contract reading it as a transfer in the opposite direction — anyone can withdraw from anyone",
-	},
-	{
-		kind: "more",
-		text: "… 9 more rows: 4 held, 5 unverifiable once the accounting had gone negative",
-	},
+const example = CONFORMANCE_RUNS.find((run) => run.name === "set");
+if (example === undefined) throw new Error("The homepage requires a recorded SET run");
+const exampleChecks = [
+	{ name: "Transfer", id: "sep41-transfer" },
+	{ name: "Delegated transfer", id: "sep41-transfer_from" },
+	{ name: "Expired allowance", id: "sep41-transfer_from-expired" },
 ];
-
-/** The figures the tool's own design is built around. */
-const FACTS = [
-	{ figure: "16", label: "Checks per run" },
-	{ figure: "5", label: "Verdicts, not two" },
-	{ figure: "0", label: "Simulated writes" },
-];
-
-/**
- * The three cards under the hero, drawn from the recorded run rather than
- * written by hand.
- *
- * Real rows, not illustrative ones, which can contradict each other and
- * the report below them. The sixteen checks split exactly into five
- * reads, five writes and six refusals, so each card shows its own real
- * rows — no row appears twice, and every verdict matches the report
- * further down.
- */
-const byId = new Map(RECORDED_RUN.map((row) => [row.id, row]));
-const pick = (ids: readonly string[]) =>
-	ids.map((id) => {
-		const row = byId.get(id);
-		if (row === undefined) {
-			throw new Error(`sample card names a check the recorded run lacks: ${id}`);
-		}
-		return { status: row.status, id: row.id, said: row.actual };
-	});
-
-const SAMPLES = [
-	{
-		key: "reads",
-		title: "Reads",
-		explore: "Observed, not assumed",
-		rows: pick([
-			"sep41-decimals",
-			"sep41-balance",
-			"sep41-allowance",
-			"sep41-name",
-			"sep41-symbol",
-		]),
-	},
-	{
-		key: "writes",
-		title: "Writes",
-		explore: "Signed and submitted",
-		rows: pick([
-			"sep41-transfer",
-			"sep41-approve",
-			"sep41-transfer_from",
-			"sep41-burn",
-			"sep41-burn_from",
-		]),
-	},
-	{
-		key: "refusals",
-		title: "Refusals",
-		explore: "What a contract must reject",
-		rows: pick([
-			"sep41-transfer_from-unauthorized",
-			"sep41-transfer-over-balance",
-			"sep41-transfer-negative-amount",
-			"sep41-transfer-zero-amount",
-			"sep41-transfer-self",
-			"sep41-transfer_from-expired",
-		]),
-	},
-];
+const readCommand = [
+	"OWNER_SECRET= SPENDER_SECRET= OWNER_ADDRESS= SPENDER_ADDRESS=",
+	"npx soroban-guard",
+	example.contractId,
+	"--rpc-url https://soroban-testnet.stellar.org",
+	"--passphrase 'Test SDF Network ; September 2015'",
+].join(" ");
 ---
 
 <Base title={title} description={description}>
@@ -263,30 +126,10 @@ const SAMPLES = [
 
 	<main>
 		<section class="hero">
-			<a class="badge" href="/run">
-				<span class="badge-tag">New</span>
-				Try it in your browser — no install
-				<span class="badge-arrow" aria-hidden="true">↗</span>
-			</a>
-
-			{/*
-				"Built for", not "Built on": this is a command-line tool made for
-				the Stellar ecosystem, not something deployed there — "on" read as
-				a claim about where the tool runs. It names no standard: SEP-41 is
-				in the headline directly below, and repeating it here made the
-				tool read smaller than the ecosystem it serves.
-			*/}
 			<p class="built-on">
 				Built for <StellarMark height={17} />
 			</p>
 
-			{/*
-				The headline says what the tool does. The earlier "conformance
-				testing for everything it can't prove" read backwards — as if it
-				tested nothing it could prove. What sets it apart (saying so when a
-				check cannot reach an answer) is a supporting point, so it moved to
-				the lede.
-			*/}
 			<h1>
 				Test your Soroban token<br />against SEP-41.
 			</h1>
@@ -297,75 +140,49 @@ const SAMPLES = [
 			</p>
 
 			<div class="actions">
-				<a class="btn primary" href="#how">Get the CLI <span aria-hidden="true">›</span></a>
-				<a class="btn" href="/run">Try it in your browser</a>
+				<a class="btn primary" href="/run">Open browser checker <span aria-hidden="true">→</span></a>
+				<a class="btn" href="#how">Use the CLI</a>
 			</div>
 		</section>
 
-		<section class="samples" aria-label="What the report prints">
-			{
-				SAMPLES.map((sample, index) => (
-					<article class="sample">
-						{/*
-							The viewport is shorter than the list, and the track
-							inside it drifts upward on a loop. The rows are emitted
-							twice: the animation travels exactly one copy's height,
-							so the second copy is in the first's position when it
-							restarts and the wrap is invisible.
-						*/}
-						<div class="sample-view">
-							<div
-								class="sample-track"
-								style={`animation-duration:${18 + index * 4}s`}
-							>
-								{[0, 1].map((copy) =>
-									sample.rows.map((row) => (
-										<div
-											class="sample-row"
-											data-v={row.status}
-											aria-hidden={copy === 1 ? "true" : undefined}
-										>
-											<span class="sg" aria-hidden="true">
-												{STATUS_GLYPH[row.status]}
-											</span>
-											<span class="sid" title={row.id}>
-												{displayId(row.id).member}
-												{displayId(row.id).qualifier !== undefined && (
-													<span class="squal">{displayId(row.id).qualifier}</span>
-												)}
-											</span>
-											<span class="ssaid">{row.said}</span>
-										</div>
-									)),
+		<section class="example" id="example-report" aria-labelledby="example-title">
+			<div class="example-head">
+				<div>
+					<p class="example-meta">Signed Testnet run · CLI v{CONFORMANCE_VERSION}</p>
+					<h2 id="example-title">{example.label}</h2>
+				</div>
+				<div class="example-score" data-exit={example.exitCode}>
+					<strong>{example.pass}/{Object.keys(example.cells).length} passed</strong>
+					<span>Exit {example.exitCode}</span>
+				</div>
+			</div>
+			<ul class="example-checks">
+				{exampleChecks.map(({ id, name }) => {
+					const result = example.cells[id];
+					if (result === undefined) return null;
+					return (
+						<li>
+							<strong>{name}</strong>
+							<span>
+								{result.actual}
+								{result.txHash !== undefined && id !== "sep41-transfer_from-expired" && (
+									<Fragment>
+										{" "}<a href={`https://stellar.expert/explorer/testnet/tx/${result.txHash}`} aria-label={`View ${name.toLowerCase()} transaction`}>View transaction</a>
+									</Fragment>
 								)}
-							</div>
-						</div>
-						<footer class="sample-foot">
-							<span class="sample-title">{sample.title}</span>
-							<span class="sample-explore">{sample.explore}</span>
-						</footer>
-					</article>
-				))
-			}
-		</section>
-
-		<section class="showcase" aria-label="A recorded run">
-			<h2 class="showcase-head">A real run, printed in full</h2>
-			<p class="sub">
-				The logged run of 2026-09-27 against{" "}
-				<code>fixtures/vulnerable-token</code>, row for row — not an
-				illustration. Open any row to see the clause it asserts, and what an
-				unverifiable one would need.
-			</p>
-			<Report
-				rows={RECORDED_RUN}
-				contractId={RECORDED_CONTRACT}
-				exitCode={RECORDED_EXIT}
-			/>
-			<p class="provenance">
-				The <code>transfer-self</code> defect was not planted — the fixture was
-				written with three deliberate flaws and the tool found a fourth.
-			</p>
+							</span>
+						</li>
+					);
+				})}
+			</ul>
+			<footer class="example-foot">
+				<p>Balance and allowance changes are in base units.</p>
+				<div class="example-links">
+					<a href="/results">Compare full reports</a>
+					<a href="/reports/set.json" download>Download JSON</a>
+					<a href="#failing-report">Explore a failing report</a>
+				</div>
+			</footer>
 		</section>
 
 		<section class="split" id="how">
@@ -378,24 +195,9 @@ const SAMPLES = [
 					the final report. <a href={`${REPO_URL}#cli-progress`}>See an example of CLI progress.</a>
 				</p>
 				<div class="actions">
-					{/*
-						npm first: the copy above says "run it with npx", and the
-						package page is where that promise is kept — version,
-						install size, the README. The source is one click further.
-					*/}
 					<a class="btn primary" href={NPM_URL}>View on npm</a>
 					<a class="btn" href={REPO_URL}>Source on GitHub</a>
 				</div>
-				<dl class="facts">
-					{
-						FACTS.map((fact) => (
-							<div class="fact">
-								<dt>{fact.figure}</dt>
-								<dd>{fact.label}</dd>
-							</div>
-						))
-					}
-				</dl>
 			</div>
 
 			<div class="code-card">
@@ -405,27 +207,16 @@ const SAMPLES = [
 					<i class="dot green" aria-hidden="true"></i>
 					<span class="code-label">zsh</span>
 				</div>
-				{/*
-					Rendered from `TERMINAL` with no incidental whitespace: inside
-					a `pre` every space between children is significant, and the
-					hand-written version broke lines apart at each token.
-
-					Each line ships complete and visible. The typing effect is a
-					progressive reveal layered on top by script, so a reader
-					without JavaScript gets the commands rather than an empty box.
-				*/}
 				<pre class="code-out"><code>{
 					TERMINAL.map((line, lineIndex) => (
 						<span class="code-line" data-line={lineIndex}>{
-							line.length === 0
-								? " "
-								: line.map((token) =>
-										token.kind === undefined ? (
-											token.text
-										) : (
-											<span class={`tok-${token.kind}`}>{token.text}</span>
-										),
-									)
+							line.map((token) =>
+								token.kind === undefined ? (
+									token.text
+								) : (
+									<span class={"tok-" + token.kind}>{token.text}</span>
+								),
+							)
 						}</span>
 					))
 				}</code></pre>
@@ -440,53 +231,12 @@ const SAMPLES = [
 			import "../scripts/terminal-typing.ts";
 		</script>
 
-		<section class="try" id="try">
-			<div class="try-copy">
-				<h2>Run it yourself</h2>
-				<p>
-					<code>fixtures/vulnerable-token</code> is live on testnet: a SEP-41
-					token written with three deliberate flaws. Paste the command and the
-					reads answer in seconds, no keys needed.
-				</p>
-				<p>
-					The writes need an account that holds the token, so a full run takes
-					two keys. Here is one, with the fixture's own. Point the same command
-					at your token, with your keys, and you get the same report about
-					yours.
-				</p>
-				<p>
-					No keys to hand? The <a href="/run">browser checker</a> runs all
-					sixteen with one Varial wallet (formerly Freighter) when it can set up
-					a temporary second account — on your own token, or on a demo
-					copy of this one whose faucet gives any wallet five test units.
-				</p>
-			</div>
-
-			<div class="try-card">
-				<p class="try-label">Try now — no keys</p>
-				<div class="try-cmd">
-					<code id="try-command">{TRY_COMMAND}</code>
-					<button type="button" class="copy" data-copy="try-command">
-						Copy
-					</button>
-				</div>
-
-				<p class="try-label">Final report from a signed run</p>
-				{/* One block per line with no whitespace between children:
-				    inside a `pre` every space is significant. */}
-				<pre class="try-out"><code><span class="try-prompt">{"$ OWNER_SECRET=$(stellar keys secret alice) \\"}</span><span class="try-prompt">{"  SPENDER_SECRET=$(stellar keys secret bob) \\"}</span><span class="try-prompt">{`  npx soroban-guard ${SHORT_CONTRACT}`}</span><span class="try-head">{`SEP-41 Conformance  ${SHORT_CONTRACT}`}</span>{
-					FULL_RUN.map((line) =>
-						line.kind === "row" ? (
-							<span class="try-line" data-g={line.glyph} style={`--id:${ID_WIDTH}ch`}><span class="tg">{line.glyph}</span><span class="tid">{line.id}</span><span class="tsaid">{line.said}</span></span>
-						) : (
-							<span class={line.kind === "group" ? "try-group" : "try-more"}>{line.text}</span>
-						),
-					)
-				}<span class="try-sum"><span class="bad">2 violations found</span>{" · 9/16 checks held"}</span></code></pre>
-				<p class="try-exit">
-					Exits <b>1</b>: a finding. The balances move by one on every run —
-					the self-transfer flaw adds a unit each time it is exercised.
-				</p>
+		<section class="probe" id="try">
+			<h2>Try the CLI without keys</h2>
+			<p>This reads the deployed SET token on Testnet. Use funded accounts and signing keys to exercise writes.</p>
+			<div class="probe-command">
+				<code id="try-command">{readCommand}</code>
+				<button type="button" class="btn" data-copy="try-command">Copy command</button>
 			</div>
 		</section>
 
@@ -494,12 +244,25 @@ const SAMPLES = [
 			import "../scripts/copy-command.ts";
 		</script>
 
-		<section class="band" id="verdicts">
-			<h2>Five verdicts, not two</h2>
+		<section class="showcase" id="failing-report" aria-labelledby="failing-title">
+			<h2 class="showcase-head" id="failing-title">Explore a failing report</h2>
 			<p class="sub">
-				Pass and fail are the only two about the contract. The other three are
-				about the run — and each names what would turn it into a verdict.
+				The logged run of 2026-09-27 against{" "}
+				<code>fixtures/vulnerable-token</code>, on Stellar Testnet. Open a row to see the expected behavior and any linked transaction.
 			</p>
+			<Report
+				rows={RECORDED_RUN}
+				contractId={RECORDED_CONTRACT}
+				exitCode={RECORDED_EXIT}
+			/>
+			<p class="provenance">
+				The <code>transfer-self</code> defect was not planted — the fixture was
+				written with three deliberate flaws and the tool found a fourth.
+			</p>
+		</section>
+
+		<section class="band" id="verdicts">
+			<h2>How to read a verdict</h2>
 			<div class="vlist">
 				{
 					VERDICTS.map((verdict) => (
@@ -517,11 +280,6 @@ const SAMPLES = [
 
 		<section class="band" id="scope">
 			<h2>What it covers</h2>
-			<p class="sub">
-				Conformance, not security: a pass shows the contract honours the SEP-41
-				interface as this suite exercises it.
-			</p>
-
 			<div class="scope-cols">
 				<div>
 					<h3 class="scope-head covers">Covers</h3>
@@ -563,67 +321,11 @@ const SAMPLES = [
 	/* ── hero ─────────────────────────────────────────────────── */
 	.hero {
 		text-align: center;
-		padding-block: 120px 64px;
+		padding-block: clamp(44px, 8vw, 104px) var(--space-10);
 		max-width: 60rem;
 		margin-inline: auto;
 	}
 
-	/* On a phone 120px of black above the badge is most of a screen. */
-	@media (max-width: 40rem) {
-		.hero {
-			padding-block: 48px 48px;
-		}
-	}
-
-	/* The one pill above the headline: an announcement, not a label. */
-	.badge {
-		display: inline-flex;
-		align-items: center;
-		gap: 10px;
-		margin-bottom: var(--space-10);
-		padding: 7px 8px 7px 9px;
-		border-radius: var(--radius-pill);
-		background: var(--raised-2);
-		font-size: 14.5px;
-		color: var(--ink);
-		text-decoration: none;
-	}
-
-	.badge:hover {
-		background: #222222;
-	}
-
-	.badge-tag {
-		padding: 2px 9px;
-		border-radius: var(--radius-pill);
-		background: rgba(251, 191, 36, 0.14);
-		color: var(--unverifiable);
-		font-size: 13px;
-	}
-
-	.badge-arrow {
-		display: grid;
-		place-items: center;
-		width: 24px;
-		height: 24px;
-		border-radius: 50%;
-		background: rgba(255, 255, 255, 0.07);
-		font-size: 12px;
-		color: var(--dim);
-	}
-
-	/*
-	 * Attribution, not a badge: it states where the tool runs, so it is set
-	 * as quiet text rather than given a pill of its own. A second pill above
-	 * the headline would compete with the announcement.
-	 */
-	/*
-	 * Flex rather than inline flow, so the logo centres against the text's
-	 * optical middle instead of hanging off its baseline — the mark has no
-	 * baseline of its own, and matching one by eye drifts with font size.
-	 * `--dim` rather than `--faint`: beside a pure-white mark, the fainter
-	 * grey read as a different, dimmer statement.
-	 */
 	.built-on {
 		display: flex;
 		align-items: center;
@@ -694,178 +396,99 @@ const SAMPLES = [
 		background: var(--dim);
 	}
 
-	/* ── the three sample cards ───────────────────────────────── */
-	.samples {
-		display: grid;
-		gap: var(--space-4);
-		padding-bottom: 120px;
-		grid-template-columns: minmax(0, 1fr);
-	}
-
-	@media (min-width: 56rem) {
-		.samples {
-			grid-template-columns: repeat(3, minmax(0, 1fr));
-		}
-	}
-
-	/*
-	 * Rows, then a divider, then the label — sized to that content and
-	 * nothing more. `align-content: space-between` here pushed the surplus
-	 * to the bottom of the card and left a dead band under the label; the
-	 * cards match each other by stretching in the parent grid instead.
-	 */
-	.sample {
-		background: var(--raised);
+	.example {
+		max-width: 56rem;
+		margin: 0 auto clamp(60px, 8vw, 112px);
+		padding: clamp(18px, 4vw, 34px);
+		border: 1px solid var(--edge);
 		border-radius: var(--radius-card);
-		padding: var(--space-6) var(--space-6) 18px;
-		display: grid;
-		grid-template-rows: auto auto;
-		gap: 14px;
+		background: var(--raised);
 	}
 
-	/*
-	 * A fixed window onto a longer list. The fade at both ends is what makes
-	 * the drift read as a report scrolling past rather than a block sliding
-	 * out of a box.
-	 */
-	/*
-	 * Height is derived from the row rhythm rather than picked: a round
-	 * value like 13rem lands mid-row and clips a line in half at the
-	 * bottom edge. Four rows plus their gaps is a whole number of lines.
-	 */
-	.sample-view {
-		--row-h: 36px;
-		--row-gap: 10px;
-		height: calc(var(--row-h) * 4 + var(--row-gap) * 3);
-		overflow: hidden;
-		mask-image: linear-gradient(
-			to bottom,
-			transparent,
-			#000 26px,
-			#000 calc(100% - 26px),
-			transparent
-		);
-	}
-
-	.sample-track {
-		display: grid;
-		/* Must match `--row-gap` above, or the window stops landing on a
-		   row boundary and the bottom line clips again. */
-		gap: var(--row-gap, 10px);
-		font-family: var(--mono);
-		font-size: 12px;
-		line-height: 1.5;
-		/* Duration is set per card so the three do not march in lockstep. */
-		animation-name: sample-drift;
-		animation-timing-function: linear;
-		animation-iteration-count: infinite;
-	}
-
-	/*
-	 * Exactly half the track: the rows are rendered twice, so at -50% the
-	 * second copy occupies the first copy's starting position and the reset
-	 * to 0 is invisible. A pixel value here would need the row height
-	 * hard-coded and would break the moment a line wrapped.
-	 */
-	@keyframes sample-drift {
-		to {
-			transform: translateY(-50%);
-		}
-	}
-
-	/* Hovering a card holds the rows still so one can actually be read. */
-	.sample:hover .sample-track,
-	.sample:focus-within .sample-track {
-		animation-play-state: paused;
-	}
-
-	/*
-	 * The global reduced-motion rule collapses every animation to 0.01ms
-	 * with one iteration, which for this loop would snap the track to -50%
-	 * and leave the duplicate copy showing. Removing the animation outright
-	 * is the correct stop: the rows sit where they were authored.
-	 */
-	@media (prefers-reduced-motion: reduce) {
-		.sample-track {
-			animation: none !important;
-			transform: none;
-		}
-	}
-
-	/*
-	 * A fixed row height, so the window's `calc` describes something true.
-	 * The two lines inside are set to fill it exactly: an `id` line and a
-	 * wrapped description would otherwise make rows of differing heights
-	 * and the loop would no longer travel a whole number of them.
-	 */
-	.sample-row {
-		display: grid;
-		grid-template-columns: 0.9rem minmax(0, 1fr);
-		gap: 2px 8px;
-		align-content: center;
-		height: var(--row-h, 36px);
-		overflow: hidden;
-	}
-
-	.sg {
-		font-weight: 700;
-	}
-
-	.sample-row[data-v="PASS"] .sg {
-		color: var(--pass);
-	}
-	.sample-row[data-v="FAIL"] .sg {
-		color: var(--fail);
-	}
-	.sample-row[data-v="UNVERIFIABLE"] .sg {
-		color: var(--unverifiable);
-	}
-
-	.sid {
-		color: var(--ink);
-		white-space: nowrap;
-		overflow: hidden;
-		text-overflow: ellipsis;
-	}
-
-	/* The case, dimmed beside its member — same treatment as the report. */
-	.squal {
-		margin-left: 0.55em;
-		color: var(--dim);
-	}
-
-	/* One line, clipped with an ellipsis: a wrap would push the row past
-	   its fixed height and break the loop's row arithmetic. */
-	.ssaid {
-		grid-column: 2;
-		color: var(--faint);
-		font-family: var(--sans);
-		font-size: 12.5px;
-		white-space: nowrap;
-		overflow: hidden;
-		text-overflow: ellipsis;
-	}
-
-	/* The rule is drawn here rather than left to the mask's lower fade, so
-	   the label reads as a caption under the rows rather than as another
-	   row that happens to be fading. */
-	.sample-foot {
+	.example-head,
+	.example-foot,
+	.example-links {
 		display: flex;
 		align-items: baseline;
 		justify-content: space-between;
+		flex-wrap: wrap;
 		gap: var(--space-4);
-		padding-top: 14px;
-		border-top: 1px solid var(--edge);
 	}
 
-	.sample-title {
-		font-size: 16px;
+	.example-head h2,
+	.probe h2 {
+		margin: 0;
+		font-size: clamp(22px, 3vw, 32px);
 		font-weight: 500;
+		letter-spacing: -0.028em;
 	}
 
-	.sample-explore {
+	.example-meta,
+	.example-foot p {
+		margin: 0 0 var(--space-2);
+		color: var(--dim);
 		font-size: 13px;
-		color: var(--faint);
+	}
+
+	.example-score {
+		display: flex;
+		align-items: baseline;
+		gap: var(--space-2);
+		font-family: var(--mono);
+		font-size: 12px;
+		color: var(--dim);
+	}
+
+	.example-score strong {
+		font-size: 16px;
+	}
+
+	.example-score[data-exit="0"] strong {
+		color: var(--pass);
+	}
+
+	.example-score[data-exit="1"] strong {
+		color: var(--fail);
+	}
+
+	.example-checks {
+		display: grid;
+		gap: 0;
+		padding: 0;
+		margin: var(--space-4) 0;
+		list-style: none;
+	}
+
+	.example-checks li {
+		display: grid;
+		grid-template-columns: minmax(10rem, 1fr) minmax(0, 2.5fr);
+		gap: var(--space-2) var(--space-4);
+		padding-block: var(--space-3);
+		border-bottom: 1px solid var(--edge);
+		font-size: 14px;
+		line-height: 1.5;
+	}
+
+	.example-checks span {
+		color: var(--dim);
+		overflow-wrap: anywhere;
+	}
+
+	.example-checks a {
+		display: inline-block;
+		margin-inline-start: 0.45em;
+	}
+
+	.example a {
+		color: var(--ink);
+		font-size: 13px;
+		text-underline-offset: 4px;
+	}
+
+	@media (max-width: 42rem) {
+		.example-checks li {
+			grid-template-columns: minmax(0, 1fr);
+		}
 	}
 
 	/* ── the recorded run ─────────────────────────────────────── */
@@ -929,38 +552,6 @@ const SAMPLES = [
 	/* Figures under the copy, the way a spec sheet sits under a claim. */
 	/* Three fixed columns rather than a wrapping flex row: wrapping left
 	   the third figure alone on a second line at phone width. */
-	.facts {
-		display: grid;
-		grid-template-columns: repeat(3, max-content);
-		gap: var(--space-6) var(--space-10);
-		margin: var(--space-10) 0 0;
-	}
-
-	@media (max-width: 30rem) {
-		.facts {
-			grid-template-columns: repeat(3, minmax(0, 1fr));
-			gap: var(--space-4);
-		}
-	}
-
-	.fact dt {
-		font-size: 26px;
-		font-weight: 450;
-		letter-spacing: -0.03em;
-		font-variant-numeric: tabular-nums;
-	}
-
-	.fact dd {
-		margin: 2px 0 0;
-		font-size: 13.5px;
-		color: var(--faint);
-	}
-
-	/*
-	 * The card sits on a soft glow rather than a border: the light falls
-	 * from the top-right, which is what lifts it off a pure-black ground
-	 * without drawing an edge.
-	 */
 	.code-card {
 		position: relative;
 		background: var(--raised);
@@ -1118,211 +709,29 @@ const SAMPLES = [
 		font-weight: 500;
 	}
 
-	/* ── try it ───────────────────────────────────────────────── */
-	.try {
-		display: grid;
-		gap: var(--space-10);
-		padding-bottom: 96px;
-		align-items: start;
+	.probe {
+		margin-bottom: clamp(56px, 8vw, 96px);
 	}
 
-	@media (min-width: 58rem) {
-		.try {
-			grid-template-columns: minmax(0, 0.72fr) minmax(0, 1fr);
-			gap: var(--space-16);
-		}
-	}
-
-	.try-copy p {
-		margin: 0 0 var(--space-4);
+	.probe p {
 		color: var(--dim);
-		line-height: 1.6;
-		max-width: 38rem;
+		margin: var(--space-2) 0 var(--space-4);
 	}
 
-	.try-copy a {
-		color: var(--ink);
-		text-underline-offset: 3px;
-		text-decoration-color: var(--edge);
-	}
-
-	.try-copy a:hover {
-		text-decoration-color: var(--ink);
-	}
-
-	.try-card {
-		background: var(--raised);
-		border-radius: var(--radius-card);
-		overflow: hidden;
-		min-width: 0;
-	}
-
-	.try-cmd {
+	.probe-command {
 		display: flex;
 		align-items: center;
+		flex-wrap: wrap;
 		gap: var(--space-3);
-		padding: 12px 12px 12px 20px;
-		background: var(--raised-2);
+		padding: var(--space-4);
+		border-radius: var(--radius-card);
+		background: var(--raised);
 	}
 
-	/* The id is 56 characters; it scrolls inside its own strip rather than
-	   widening the page. */
-	.try-cmd code {
-		flex: 1;
+	.probe-command code {
+		flex: 1 1 32rem;
 		min-width: 0;
-		overflow-x: auto;
-		white-space: nowrap;
-		font-size: 13px;
-		color: var(--ink);
-		scrollbar-width: none;
-		/* The fade says the id continues past the button; Copy takes all of
-		   it either way. */
-		mask-image: linear-gradient(to right, #000 calc(100% - 32px), transparent);
-	}
-
-	.copy {
-		flex: none;
-		font: inherit;
-		font-size: 13px;
-		font-weight: 500;
-		padding: 6px 14px;
-		border: 0;
-		border-radius: var(--radius-pill);
-		background: var(--ink);
-		color: var(--void);
-		cursor: pointer;
-	}
-
-	.copy:hover {
-		background: var(--dim);
-	}
-
-	.try-out {
-		margin: 0;
-		padding: 18px 20px;
-		overflow-x: auto;
-		font-family: var(--mono);
-		font-size: 12.5px;
-		line-height: 1.8;
-		color: var(--dim);
-	}
-
-	.try-label {
-		margin: 0;
-		padding: 14px 20px 8px;
-		font-size: 12.5px;
-		color: var(--faint);
-	}
-
-	.try-label + .try-cmd {
-		margin-inline: 12px;
-		border-radius: var(--radius-sm);
-	}
-
-	.try-cmd + .try-label {
-		margin-top: var(--space-2);
-		border-top: 1px solid var(--edge);
-		padding-top: 16px;
-	}
-
-	.try-out {
-		padding-top: 4px;
-	}
-
-	/*
-	 * One block per line, laid out as the terminal lays it out: groups at
-	 * two spaces, rows at four, a long diagnostic wrapping under its own
-	 * column rather than under the id. On a phone that column would leave
-	 * a few characters per line, so there the block scrolls sideways
-	 * instead, as a terminal narrower than its report would.
-	 */
-	.try-prompt,
-	.try-head,
-	.try-group,
-	.try-line,
-	.try-more,
-	.try-sum {
-		display: block;
-		white-space: pre;
-	}
-
-	.try-prompt {
-		color: var(--ink);
-	}
-
-	.try-head {
-		margin-block: 1.2em 0.6em;
-		color: var(--ink);
-		font-weight: 500;
-	}
-
-	.try-group {
-		margin-top: 0.6em;
-		padding-left: 2ch;
-		color: var(--dim);
-	}
-
-	.try-line,
-	.try-more {
-		padding-left: 4ch;
-	}
-
-	/*
-	 * Glyph, id and message in three columns, the CLI's own layout. A grid
-	 * rather than padded text with a hanging indent: ✓ and ✗ come from a
-	 * fallback face wider than one column, and the indent arithmetic left
-	 * every wrapped line one character out of line with the first.
-	 */
-	.try-line {
-		display: grid;
-		grid-template-columns: 2ch var(--id, 36ch) max-content;
-	}
-
-	@media (min-width: 58rem) {
-		.try-line {
-			grid-template-columns: 2ch var(--id, 36ch) minmax(0, 1fr);
-		}
-
-		.try-line .tsaid {
-			white-space: pre-wrap;
-		}
-	}
-
-	.try-line .tid {
-		color: var(--ink);
-	}
-
-	.try-line[data-g="✓"] .tg {
-		color: var(--pass);
-	}
-
-	.try-line[data-g="✗"] .tg,
-	.try-sum .bad {
-		color: var(--fail);
-	}
-
-	.try-more {
-		color: var(--faint);
-	}
-
-	.try-sum {
-		margin-top: 1em;
-		padding-left: 2ch;
-		color: var(--ink);
-	}
-
-	.try-exit {
-		margin: 0;
-		padding: 14px 20px 18px;
-		border-top: 1px solid var(--edge);
-		font-size: 13px;
-		color: var(--faint);
-	}
-
-	.try-exit b {
-		color: var(--dim);
-		font-family: var(--mono);
-		font-weight: 500;
+		overflow-wrap: anywhere;
 	}
 
 	/* ── bands ────────────────────────────────────────────────── */
