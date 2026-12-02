@@ -262,6 +262,48 @@ describe("renderMarkdownReport", () => {
 		expect(doc).toContain("a \\| b");
 	});
 
+	// `\|` must stay text: escaping only the pipe gives `\\|`, where GFM reads
+	// an escaped backslash followed by a cell delimiter.
+	it("escapes a backslash before a pipe in a cell", () => {
+		const doc = renderMarkdownReport(
+			common([result("FAIL", { actual: "a \\| b" })]),
+		);
+		expect(doc).toContain("a \\\\\\| b");
+	});
+
+	it("keeps hostile prose from restructuring the report", () => {
+		const hostile =
+			'name "x\n## Owned\n| a | b |" <details open><img src=x> `code` [link](https://evil) *bold* _em_';
+		const doc = renderMarkdownReport(
+			common([result("FAIL", { actual: hostile, expected: hostile })]),
+		);
+		const rows = doc.split("\n");
+		// Every quoted line stays on its own row or list item.
+		expect(rows.some((row) => row.startsWith("## Owned"))).toBe(false);
+		expect(rows.some((row) => row.startsWith("| a | b |"))).toBe(false);
+		// GFM renders these tags; escaped, they print as text.
+		expect(doc).not.toMatch(/(?<!\\)<(details|img)/);
+		expect(doc).toContain("\\<details open\\>\\<img src=x\\>");
+		expect(doc).toContain("\\`code\\`");
+		expect(doc).toContain("\\[link\\](https://evil)");
+		expect(doc).toContain("\\*bold\\*");
+		expect(doc).toContain("\\_em\\_");
+	});
+
+	it("keeps an underscore inside a word readable", () => {
+		const doc = renderMarkdownReport(
+			common([result("FAIL", { actual: "live_until_ledger passed" })]),
+		);
+		expect(doc).toContain("| live_until_ledger passed |");
+	});
+
+	it("prints a pipe in a diagnostic without an escaping backslash", () => {
+		const doc = renderMarkdownReport(
+			common([result("FAIL", { evidence: { error: "a | b\nnext" } })]),
+		);
+		expect(doc).toContain("- error: `a | b next`");
+	});
+
 	// Diagnostics are unbounded, and the old implementation spread every
 	// backtick run into Math.max — past V8's argument limit the report
 	// itself threw instead of rendering.
