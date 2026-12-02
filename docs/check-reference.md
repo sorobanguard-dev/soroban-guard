@@ -259,6 +259,11 @@ suffices; consumes a standing one when it does (never overwrites it).
 On native XLM the balance deltas come from the settled operation. The
 allowance is still checked with before and after reads.
 
+The spender is also the `to` address, because the suite has only two
+accounts it can sign for and trust to hold the token. So the check does not
+tell apart a contract that credits `to` from one that credits the caller:
+both pass. Spending an allowance into a third account is not exercised.
+
 ### `sep41-burn` — behavior
 
 Destroys one unit of the holder's balance and asserts `-1`. Irreversible.

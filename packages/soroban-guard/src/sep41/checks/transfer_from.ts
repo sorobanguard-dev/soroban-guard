@@ -203,6 +203,9 @@ export const transferFromCheck = {
 
 		const submitted = await submitCheckWrite(ctx, {
 			method: "transfer_from",
+			// `to` is the spender: the only other account the run controls. A
+			// contract that credits the caller instead of `to` passes too; see
+			// the transfer_from entry in docs/check-reference.md.
 			args: [
 				addressArg(spender.address),
 				addressArg(owner.address),
