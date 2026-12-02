@@ -428,9 +428,7 @@ is a violation of the clause as written, not a variation the tool tolerates.
   requires both methods. See [issue #1](https://github.com/sorobanguard-dev/soroban-guard/issues/1).
   The four transfer checks use the settled operation's balance changes so
   they can judge the movement separately from network fees. They report
-  UNVERIFIABLE when those changes are unavailable. The published 0.5.1 CLI
-  used balance reads for these checks, so its XLM report has four fee-related
-  UNVERIFIABLE rows.
+  UNVERIFIABLE when those changes are unavailable.
 * SAC specifics the checks actually observe: `balance` and `allowance`
   against an address with no trustline trap with "trustline entry is
   missing", which is reported UNVERIFIABLE — no standing to ask — rather
