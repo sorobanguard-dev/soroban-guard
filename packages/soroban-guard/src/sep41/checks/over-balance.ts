@@ -22,6 +22,7 @@
  * rather than moves, so a contract could refuse for that reason and be
  * credited with a floor check it never performed.
  */
+import { errorText } from "../../core/error-text.ts";
 import { addressArg, amountArg, I128_MAX } from "../../core/invoke.ts";
 import type { CheckResult } from "../../core/types.ts";
 import type { Sep41Context } from "../context.ts";
@@ -231,7 +232,7 @@ export const overBalanceTransferCheck = {
 					after: { holder: "unreadable" },
 					txHash: reading.txHash,
 					ledger: reading.ledger,
-					error: error instanceof Error ? error.message : String(error),
+					error: errorText(error),
 				},
 			);
 		}

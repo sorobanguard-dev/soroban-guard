@@ -7,6 +7,7 @@
  * happens, and what went wrong in terms they can act on.
  */
 
+import { errorText } from "soroban-guard/src/core/error-text.ts";
 import { renderJsonReport } from "soroban-guard/src/core/json-report.ts";
 import { renderMarkdownReport } from "soroban-guard/src/core/md-report.ts";
 import {
@@ -547,10 +548,7 @@ faucetButton.addEventListener("click", async () => {
 			holder,
 		);
 	} catch (error) {
-		setWalletState(
-			error instanceof Error ? error.message : String(error),
-			"error",
-		);
+		setWalletState(errorText(error), "error");
 	} finally {
 		claiming = false;
 		refreshRunButton();
@@ -589,10 +587,7 @@ connectButton.addEventListener("click", async () => {
 		connected = null;
 		refreshRunButton();
 		refreshFaucet();
-		setWalletState(
-			error instanceof Error ? error.message : String(error),
-			"error",
-		);
+		setWalletState(errorText(error), "error");
 	} finally {
 		connectButton.disabled = false;
 	}
@@ -770,10 +765,7 @@ form.addEventListener("submit", async (event) => {
 				write.tx.txHash,
 			);
 		} catch (error) {
-			setWalletState(
-				error instanceof Error ? error.message : String(error),
-				"error",
-			);
+			setWalletState(errorText(error), "error");
 		} finally {
 			running = false;
 			refreshRunButton();
@@ -980,10 +972,7 @@ form.addEventListener("submit", async (event) => {
 		// is reported as a failure of this page rather than of the contract.
 		progress.textContent = "";
 		summary.textContent = "";
-		setWalletState(
-			`Could not run: ${error instanceof Error ? error.message : String(error)}`,
-			"error",
-		);
+		setWalletState(`Could not run: ${errorText(error)}`, "error");
 	} finally {
 		running = false;
 		// Stopped before the suite: "Preparing…" replaced the retry button,

@@ -1,3 +1,4 @@
+import { errorText } from "./error-text.ts";
 import type { CheckResult, Suite } from "./types.ts";
 
 type CheckCount = { readonly completed: number; readonly total: number };
@@ -7,6 +8,26 @@ export type CheckProgress = CheckCount &
 		| { readonly kind: "started"; readonly id: string }
 		| { readonly kind: "finished"; readonly result: CheckResult }
 	);
+
+/**
+ * The text recorded for a thrown value. A plain `Error` gives its message.
+ * Any other class keeps its name (`TypeError: …`, `RangeError: …`), so the
+ * report says what kind of failure stopped the check. A bug in a check and
+ * Node's `fetch failed` both arrive as `TypeError`, so the name narrows the
+ * cause rather than settling it.
+ */
+function describeThrown(error: unknown): string {
+	const message = errorText(error);
+	let name: unknown;
+	try {
+		name = error instanceof Error ? error.name : undefined;
+	} catch {
+		name = undefined;
+	}
+	return typeof name === "string" && name !== "Error"
+		? `${name}: ${message}`
+		: message;
+}
 
 /**
  * Run every check in the suite, in order, collecting results. Sequential by
@@ -47,9 +68,7 @@ export async function runSuite<Ctx>(
 				status: "SKIPPED",
 				expected: check.description,
 				actual: "check did not complete",
-				evidence: {
-					error: error instanceof Error ? error.message : String(error),
-				},
+				evidence: { error: describeThrown(error) },
 				durationMs: Date.now() - started,
 			};
 		}

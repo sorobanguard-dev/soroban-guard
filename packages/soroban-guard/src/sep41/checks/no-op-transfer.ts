@@ -2,6 +2,7 @@
  * Zero and self-transfers may be refused. An accepted call must leave
  * the balances of both parties unchanged.
  */
+import { errorText } from "../../core/error-text.ts";
 import { addressArg, amountArg } from "../../core/invoke.ts";
 import type { CheckResult } from "../../core/types.ts";
 import type { Sep41Context } from "../context.ts";
@@ -202,7 +203,7 @@ function buildNoOpCheck(variant: NoOpVariant) {
 						},
 						txHash: reading.txHash,
 						ledger: reading.ledger,
-						error: error instanceof Error ? error.message : String(error),
+						error: errorText(error),
 					},
 					durationMs: elapsed(),
 				};
@@ -260,7 +261,7 @@ function buildNoOpCheck(variant: NoOpVariant) {
 							},
 							txHash: reading.txHash,
 							ledger: reading.ledger,
-							error: error instanceof Error ? error.message : String(error),
+							error: errorText(error),
 						},
 						durationMs: elapsed(),
 					};

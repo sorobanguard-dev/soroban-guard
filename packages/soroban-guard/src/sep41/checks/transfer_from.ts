@@ -2,6 +2,7 @@
  * Checks a spender-signed transfer and the accompanying allowance draw-down.
  * A standalone run establishes an allowance if the existing one is insufficient.
  */
+import { errorText } from "../../core/error-text.ts";
 import { addressArg, amountArg } from "../../core/invoke.ts";
 import type { CheckResult } from "../../core/types.ts";
 import type { Sep41Context } from "../context.ts";
@@ -280,7 +281,7 @@ export const transferFromCheck = {
 			).catch(
 				(error: unknown): QuantityRead => ({
 					kind: "no-answer",
-					detail: error instanceof Error ? error.message : String(error),
+					detail: errorText(error),
 				}),
 			);
 			return assessNativeTransfer(
@@ -317,7 +318,7 @@ export const transferFromCheck = {
 				actual: "transfer applied, but reading the state afterwards failed",
 				evidence: {
 					...settled,
-					error: error instanceof Error ? error.message : String(error),
+					error: errorText(error),
 				},
 				durationMs: elapsed(),
 			};

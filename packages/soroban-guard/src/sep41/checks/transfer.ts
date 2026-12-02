@@ -3,6 +3,7 @@
  * For issued assets and WASM tokens, concurrent activity can affect the
  * separate before and after reads.
  */
+import { errorText } from "../../core/error-text.ts";
 import { addressArg, amountArg } from "../../core/invoke.ts";
 import type { CheckResult } from "../../core/types.ts";
 import type { Sep41Context } from "../context.ts";
@@ -210,7 +211,7 @@ export const transferCheck = {
 				actual: "transfer applied, but reading the balances afterwards failed",
 				evidence: {
 					...writeEvidence(submitted, before),
-					error: error instanceof Error ? error.message : String(error),
+					error: errorText(error),
 				},
 				durationMs: elapsed(),
 			};

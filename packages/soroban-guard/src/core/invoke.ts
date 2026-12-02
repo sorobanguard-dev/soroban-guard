@@ -16,6 +16,7 @@ import {
 	AssembledTransaction,
 	type Signer,
 } from "@stellar/stellar-sdk/contract";
+import { errorText } from "./error-text.ts";
 import {
 	classifySimulationFailure,
 	describeSimulationFailure,
@@ -1014,7 +1015,7 @@ export function interpretSimulation(
 			return {
 				kind: "undecodable",
 				type: returned.type,
-				diagnostics: error instanceof Error ? error.message : String(error),
+				diagnostics: errorText(error),
 			};
 		}
 	}

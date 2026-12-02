@@ -6,6 +6,7 @@ import { KeypairSigner } from "@stellar/stellar-sdk/contract";
 import { createCliProgress } from "./cli-progress.ts";
 import { supportsColor } from "./core/ansi.ts";
 import { TESTNET_PASSPHRASE, writeRefusalReason } from "./core/consent.ts";
+import { errorText } from "./core/error-text.ts";
 import { fundAccountInLedger, loadSourceAccount } from "./core/funding.ts";
 import { RPC_TIMEOUT_MS } from "./core/invoke.ts";
 import { renderJsonReport } from "./core/json-report.ts";
@@ -79,9 +80,7 @@ try {
 		},
 	}));
 } catch (error) {
-	console.error(
-		`invalid arguments: ${error instanceof Error ? error.message : String(error)}`,
-	);
+	console.error(`invalid arguments: ${errorText(error)}`);
 	console.error(USAGE);
 	process.exit(2);
 }
@@ -359,9 +358,7 @@ async function assess(): Promise<CheckResult[]> {
 		source = await loadSourceAccount(server, parties.owner.address);
 	} catch (error) {
 		progress?.stop();
-		console.error(
-			`cannot prepare run: ${error instanceof Error ? error.message : String(error)}`,
-		);
+		console.error(`cannot prepare run: ${errorText(error)}`);
 		return [];
 	}
 	const ctx: Sep41Context = {

@@ -21,6 +21,7 @@
  * not move, and the exact-delta assertion reads it as the contract losing or
  * inventing value. Use addresses dedicated to the run.
  */
+import { errorText } from "../../core/error-text.ts";
 import { addressArg, amountArg } from "../../core/invoke.ts";
 import type { CheckResult } from "../../core/types.ts";
 import type { Sep41Context } from "../context.ts";
@@ -324,7 +325,7 @@ export const burnFromCheck = {
 				actual: "burn applied, but reading the state afterwards failed",
 				evidence: {
 					...settled,
-					error: error instanceof Error ? error.message : String(error),
+					error: errorText(error),
 				},
 				durationMs: elapsed(),
 			};
