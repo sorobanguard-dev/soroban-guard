@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { parseArgs } from "node:util";
 import { type Account, Keypair, rpc, StrKey } from "@stellar/stellar-sdk";
 import { KeypairSigner } from "@stellar/stellar-sdk/contract";
-import { createCliProgress } from "./cli-progress.ts";
+import { createCliProgress, shortCheckId } from "./cli-progress.ts";
 import { supportsColor } from "./core/ansi.ts";
 import { TESTNET_PASSPHRASE, writeRefusalReason } from "./core/consent.ts";
 import { errorText } from "./core/error-text.ts";
@@ -21,7 +21,7 @@ import { sep41Suite, withCoverageGaps } from "./sep41/index.ts";
 import { noteSettled } from "./sep41/write.ts";
 
 const USAGE =
-	"usage: soroban-guard <contract-id> [--rpc-url URL] [--passphrase P] [--format text|md|json] [--progress|--no-progress] [--no-color] [--allow-http] [--allow-non-testnet-write] [--version]";
+	"usage: soroban-guard <contract-id> [--rpc-url URL] [--passphrase P] [--format text|md|json] [--details] [--progress|--no-progress] [--no-color] [--allow-http] [--allow-non-testnet-write] [--version]";
 
 /**
  * The version in the manifest next to this file — `package.json` sits
@@ -55,6 +55,7 @@ let values: {
 	"rpc-url"?: string;
 	passphrase?: string;
 	format?: string;
+	details?: boolean;
 	progress?: boolean;
 	"no-progress"?: boolean;
 	"no-color"?: boolean;
@@ -70,6 +71,7 @@ try {
 			"rpc-url": { type: "string" },
 			passphrase: { type: "string" },
 			format: { type: "string" },
+			details: { type: "boolean" },
 			progress: { type: "boolean" },
 			"no-progress": { type: "boolean" },
 			"no-color": { type: "boolean" },
@@ -277,6 +279,18 @@ function render(results: readonly CheckResult[]): string {
 		...common,
 		color: supportsColor(process.stdout),
 		width: process.stdout.columns ?? 100,
+		...(values.details === true
+			? {}
+			: {
+					compact: {
+						label: shortCheckId,
+						highlightIds: [
+							"sep41-transfer",
+							"sep41-transfer_from",
+							"sep41-transfer_from-expired",
+						],
+					},
+				}),
 	});
 }
 

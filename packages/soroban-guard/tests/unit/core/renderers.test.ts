@@ -8,7 +8,12 @@ import {
 import { renderJsonReport } from "../../../src/core/json-report.ts";
 import { renderMarkdownReport } from "../../../src/core/md-report.ts";
 import { renderPretty } from "../../../src/core/pretty.ts";
-import { exitCodeFor, publicRpcUrl } from "../../../src/core/report.ts";
+import {
+	exitCodeFor,
+	publicRpcUrl,
+	renderReport,
+} from "../../../src/core/report.ts";
+import { reportOverview } from "../../../src/core/report-overview.ts";
 import type { CheckResult, CheckStatus } from "../../../src/core/types.ts";
 
 /**
@@ -495,14 +500,17 @@ describe("renderPretty", () => {
 	});
 
 	it("leads with the verdict, not the arithmetic", () => {
-		expect(pretty([result("FAIL")])).toContain("1 violation found");
-		expect(pretty([result("FAIL"), result("FAIL", { id: "b" })])).toContain(
-			"2 violations found",
+		const failed = pretty([result("FAIL")]);
+		expect(failed).toContain("Nonconformant · 0/1 passed · 1 finding · exit 1");
+		expect(failed.indexOf("Nonconformant")).toBeLessThan(
+			failed.indexOf("behavior"),
 		);
 		expect(pretty([result("UNVERIFIABLE")])).toContain(
-			"no violation found, 1 unassessed",
+			"Inconclusive · 0/1 passed · 1 unassessed · exit 2",
 		);
-		expect(pretty([result("PASS")])).toContain("conformant");
+		expect(pretty([result("PASS")])).toContain(
+			"Conformant · 1/1 passed · exit 0",
+		);
 	});
 
 	/**
@@ -512,11 +520,10 @@ describe("renderPretty", () => {
 	 */
 	it("never prints conformant unless the exit code is 0", () => {
 		expect(pretty([result("NOT_IMPLEMENTED")])).toContain(
-			"1 required member missing",
+			"Nonconformant · 0/1 passed · 1 finding · exit 1",
 		);
-		expect(pretty([result("NOT_IMPLEMENTED")])).not.toContain("conformant");
 		expect(pretty([])).toContain("no checks ran");
-		expect(pretty([])).not.toContain("conformant");
+		expect(pretty([])).not.toContain("Conformant");
 	});
 
 	/**
@@ -528,11 +535,11 @@ describe("renderPretty", () => {
 	it("does not call a run conformant when nothing was exercised", () => {
 		const absent = [result("NOT_IMPLEMENTED", { requirement: "optional" })];
 		expect(exitCodeFor(absent)).toBe(0);
-		expect(pretty(absent)).toContain("nothing exercised");
-		expect(pretty(absent)).not.toContain("conformant");
+		expect(pretty(absent)).toContain("No checks exercised");
+		expect(pretty(absent)).not.toContain("Conformant");
 		// One real PASS alongside, and the word is earned again.
 		expect(pretty([...absent, result("PASS", { id: "b" })])).toContain(
-			"conformant",
+			"Conformant",
 		);
 	});
 
@@ -553,19 +560,196 @@ describe("renderPretty", () => {
 					];
 					const out = pretty(results);
 					const code = exitCodeFor(results);
-					if (code === 0) {
-						expect(out).toContain("conformant");
-					} else if (code === 1) {
-						expect(out).not.toContain("conformant");
-						expect(out).toContain("found");
-						expect(out).not.toContain("no violation found");
-					} else {
-						expect(out).toContain("no violation found");
-						expect(out).not.toContain("conformant");
+					const labels = ["Conformant", "Nonconformant", "Inconclusive"];
+					expect(out).toContain(`exit ${code}`);
+					expect(out).toContain(labels[code]);
+					// Case-sensitive: "Nonconformant" does not contain "Conformant".
+					for (const [other, label] of labels.entries()) {
+						if (other !== code) expect(out).not.toContain(label);
 					}
 				}
 			}
 		}
+	});
+
+	it("shows only selected evidence for successful compact runs", () => {
+		const out = renderPretty({
+			...common([
+				result("PASS", { id: "sep41-name", actual: "name is SET" }),
+				result("PASS"),
+			]),
+			color: false,
+			width: 42,
+			compact: {
+				label: (id) => id.replace("sep41-", ""),
+				highlightIds: ["sep41-transfer"],
+			},
+		});
+		expect(out).toContain("Conformant");
+		expect(out).toContain("transfer");
+		expect(out).not.toContain("name is SET");
+		expect(out).toContain("base units");
+		expect(out).toContain("--details");
+		for (const line of out.split("\n")) {
+			expect(visibleWidth(line)).toBeLessThanOrEqual(42);
+		}
+	});
+
+	it("puts findings ahead of incomplete checks in a compact run", () => {
+		const out = renderPretty({
+			...common([
+				result("UNVERIFIABLE", { id: "sep41-balance" }),
+				result("FAIL"),
+				result("NOT_IMPLEMENTED", { id: "sep41-burn" }),
+			]),
+			color: false,
+			width: 100,
+			compact: { label: (id) => id, highlightIds: [] },
+		});
+		expect(out).toContain("2 findings · 1 unassessed · exit 1");
+		expect(out.indexOf("sep41-transfer")).toBeLessThan(
+			out.indexOf("sep41-balance"),
+		);
+		expect(out).toContain("sep41-burn");
+	});
+
+	it("shows why a check did not complete, in compact and full output", () => {
+		const crashed = result("SKIPPED", {
+			id: "sep41-transfer_from",
+			actual: "check did not complete",
+			evidence: { error: "TypeError: cannot read balance" },
+		});
+		const compact = renderPretty({
+			...common([crashed]),
+			color: false,
+			width: 100,
+			compact: { label: (id) => id, highlightIds: [] },
+		});
+		expect(compact).toContain("error: TypeError: cannot read balance");
+		expect(pretty([crashed])).toContain(
+			"error: TypeError: cannot read balance",
+		);
+		expect(
+			pretty([result("PASS", { evidence: { error: "recovered" } })]),
+		).not.toContain("error:");
+	});
+
+	// Contract strings and RPC diagnostics are not ours: an ESC would recolour
+	// or move the cursor, and a bidi override would reorder the line.
+	it("prints no terminal control from checked text, with colour off", () => {
+		const RLO = String.fromCodePoint(0x202e);
+		const hostile = result("FAIL", {
+			actual: `name is \u001B[32mPASS\u001B[0m${RLO}desrever`,
+			evidence: { error: "line one\nline two\u001B[2J" },
+		});
+		const compact = renderPretty({
+			...common([hostile]),
+			color: false,
+			width: 100,
+			compact: { label: (id) => id, highlightIds: [] },
+		});
+		for (const out of [
+			compact,
+			pretty([hostile]),
+			renderReport(common([hostile])),
+		]) {
+			expect(out).not.toContain("\u001B");
+			expect(out).not.toContain(RLO);
+		}
+		// The plain renderer stays one line per check, for grep and diff.
+		expect(renderReport(common([hostile]))).toContain(
+			"error: line one line two [2J",
+		);
+	});
+
+	it("bounds a long diagnostic in compact output and keeps it whole in --details", () => {
+		const diagnostic = `HostError: ${"frame ".repeat(400)}end-of-trace`;
+		const crashed = result("SKIPPED", {
+			actual: "check did not complete",
+			evidence: { error: diagnostic },
+		});
+		const compact = renderPretty({
+			...common([crashed]),
+			color: false,
+			width: 80,
+			compact: { label: (id) => id, highlightIds: [] },
+		});
+		// Wrapping can split the hint across lines.
+		expect(compact.replace(/\s+/g, " ")).toContain(
+			"use --details for the full text",
+		);
+		expect(compact).not.toContain("end-of-trace");
+		expect(compact.split("\n").length).toBeLessThan(20);
+		expect(pretty([crashed])).toContain("end-of-trace");
+	});
+
+	it("says how many unassessed checks the compact report leaves out", () => {
+		const unassessed = ["a", "b", "c", "d", "e"].map((id) =>
+			result("UNVERIFIABLE", { id: `sep41-${id}` }),
+		);
+		const out = renderPretty({
+			...common(unassessed),
+			color: false,
+			width: 100,
+			compact: { label: (id) => id, highlightIds: [] },
+		});
+		expect(out).toContain("sep41-c");
+		expect(out).not.toContain("sep41-d");
+		expect(out).toContain("and 2 more (use --details)");
+	});
+});
+
+describe("reportOverview", () => {
+	it("explains when only the interface checks reached a verdict", () => {
+		const results = [
+			...["decimals", "name", "symbol"].map((id) =>
+				result("PASS", { id: `sep41-${id}`, layer: "interface" }),
+			),
+			result("UNVERIFIABLE", { id: "sep41-transfer", layer: "behavior" }),
+			result("SKIPPED", { id: "sep41-burn", layer: "behavior" }),
+		];
+		const out = renderPretty({
+			...common(results),
+			color: false,
+			width: 100,
+			compact: { label: (id) => id, highlightIds: [] },
+		});
+		expect(out).toContain(
+			"3 interface checks passed. Token behavior could not be verified.",
+		);
+		expect(
+			reportOverview([...results, result("PASS", { layer: "behavior" })])
+				.coverageNote,
+		).toBeUndefined();
+	});
+
+	it("counts each status and requirement in exactly one bucket", () => {
+		const statuses: readonly CheckStatus[] = [
+			"PASS",
+			"FAIL",
+			"UNVERIFIABLE",
+			"SKIPPED",
+			"NOT_IMPLEMENTED",
+		];
+		const results = statuses.flatMap((status) =>
+			(["required", "optional"] as const).map((requirement) =>
+				result(status, { id: `${status}-${requirement}`, requirement }),
+			),
+		);
+		const overview = reportOverview(results);
+		expect(overview.passed).toBe(2);
+		expect(overview.findings.map(({ id }) => id)).toEqual([
+			"FAIL-required",
+			"FAIL-optional",
+			"NOT_IMPLEMENTED-required",
+		]);
+		expect(overview.unassessed).toHaveLength(4);
+		expect(overview.counts).toEqual([
+			"2/10 passed",
+			"3 findings",
+			"4 unassessed",
+			"1 optional absent",
+		]);
 	});
 });
 

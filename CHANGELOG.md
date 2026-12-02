@@ -15,6 +15,11 @@ log, not here.
 
 ## [Unreleased]
 
+### Changed
+
+- Interactive CLI reports open with the verdict and show findings, unassessed
+  checks, or evidence highlights. Use `--details` to see every check.
+
 ## [0.5.2] — 2026-12-01
 
 ### Fixed
