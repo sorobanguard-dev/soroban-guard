@@ -96,7 +96,9 @@ apply. An unanswered comment is an open review, whoever wrote it.
 ## Signed Testnet smoke
 
 Run **signed testnet** from the Actions tab to exercise the packed CLI
-with real writes. Each run funds its own issuer, holder, and spender via
+with real writes. It also runs every Monday at 06:17 UTC from `main`, and
+GitHub emails a failed scheduled run to whoever last edited its cron line.
+Each run funds its own issuer, holder, and spender via
 Friendbot and deploys a fresh Stellar Asset Contract. The holder starts
 with a token balance and the spender starts with zero allowance. The job
 uses generated Testnet keys in memory and needs no repository secrets.
