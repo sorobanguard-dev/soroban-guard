@@ -1,3 +1,4 @@
+import type { CheckResult } from "soroban-guard/src/core/types.ts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DEMO_CONTRACT } from "../src/data/demo.ts";
 import type { Cleanup, RunOutcome } from "../src/scripts/run.ts";
@@ -126,7 +127,10 @@ beforeEach(async () => {
 			"report",
 			"progress",
 			"rows",
+			"report-overview",
 			"summary",
+			"summary-meta",
+			"report-highlights",
 			"copy-md",
 			"copy-json",
 			"use-demo",
@@ -172,6 +176,54 @@ function owing(next: () => Promise<Cleanup>, settledThrough = 130): RunOutcome {
 const submit = () => element("run-form").fire("submit");
 const floorOfRun = (call: number) =>
 	vi.mocked(run.runChecks).mock.calls[call]?.[0].minLedger;
+
+it("leads with a finding and links to its row and evidence", async () => {
+	const finding: CheckResult = {
+		id: "sep41-transfer",
+		clause: "SEP-41 §transfer",
+		layer: "behavior",
+		requirement: "required",
+		status: "FAIL",
+		expected: "Both balances change by 1 base unit.",
+		actual: "The recipient received 2 base units.",
+		evidence: {
+			before: { recipient: "0" },
+			after: { recipient: "2" },
+			txHash: HASH,
+			ledger: 123,
+		},
+		durationMs: 8,
+	};
+	vi.mocked(run.runChecks).mockResolvedValueOnce({
+		results: [
+			{ ...finding, id: "sep41-burn", status: "UNVERIFIABLE" },
+			finding,
+		],
+		exitCode: 1,
+	});
+
+	await submit();
+
+	expect(element("report-overview").hidden).toBe(false);
+	expect(element("summary").textContent).toBe("Nonconformant");
+	expect(element("summary-meta").textContent).toContain(
+		"1 finding · 1 unassessed · exit 1",
+	);
+	expect(element("report-highlights").children).toHaveLength(2);
+	const highlight = element("report-highlights").children[0] as Stand;
+	expect(highlight.children[0]).toMatchObject({ href: "#live-check-transfer" });
+	const row = element("rows").children[1] as Stand;
+	expect(row.id).toBe("live-check-transfer");
+	const details = row.children[3] as Stand;
+	const drawer = row.children[4] as Stand;
+	await details.fire("click");
+	expect(details.attributes.get("aria-expanded")).toBe("true");
+	expect(drawer.hidden).toBe(false);
+	const evidence = drawer.children[0] as Stand;
+	expect(
+		evidence.children.map((child) => (child as Stand).textContent),
+	).toContain("0 → 2");
+});
 
 describe("the page after a run left a cleanup owed", () => {
 	it("holds the next run to the ledger a status check confirmed the send-back in", async () => {

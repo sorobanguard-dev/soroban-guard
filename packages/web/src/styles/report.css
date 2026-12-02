@@ -243,6 +243,12 @@
 	font-weight: 400;
 }
 
+.rid .row-state {
+	color: var(--dim);
+	font-size: 10px;
+	flex-basis: 100%;
+}
+
 .term-bar .std {
 	color: var(--ink);
 	font-weight: 500;
