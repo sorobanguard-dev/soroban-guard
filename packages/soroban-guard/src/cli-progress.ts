@@ -4,7 +4,7 @@ import { VERDICT_COLOR } from "./core/verdict-color.ts";
 
 const CLEAR_LINE = "\r\u001B[2K";
 
-function shortCheckId(id: string): string {
+export function shortCheckId(id: string): string {
 	return id.replace(/^sep41-/, "");
 }
 

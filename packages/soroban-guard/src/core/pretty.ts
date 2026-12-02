@@ -1,18 +1,5 @@
-/**
- * The terminal report a human actually scans.
- *
- * The plain renderer in `report.ts` prints one flat list, which is fine for
- * eleven rows and unreadable at thirty: nothing groups, nothing aligns, and
- * a FAIL looks exactly like an UNVERIFIABLE until you read the glyph. This
- * one groups by layer, aligns the ids into a column, and colours the
- * verdict — so the eye finds the failures before it reads any prose.
- *
- * Still pure: takes results and a width, returns a string. Colour and
- * terminal width arrive as arguments, never read from `process` here, so
- * every layout decision is reproducible in a test.
- */
-import { padVisible, style, visibleWidth } from "./ansi.ts";
-import { exitCodeFor } from "./report.ts";
+import { padVisible, style, terminalText } from "./ansi.ts";
+import { reportOverview } from "./report-overview.ts";
 import {
 	type CheckResult,
 	countByStatus,
@@ -29,6 +16,10 @@ export interface PrettyInput {
 	/** Terminal columns. Long prose wraps to this rather than the terminal's
 	 * own wrapping, which breaks mid-word and ignores indentation. */
 	readonly width: number;
+	readonly compact?: {
+		readonly label: (id: string) => string;
+		readonly highlightIds: readonly string[];
+	};
 }
 
 /**
@@ -69,7 +60,7 @@ function chunkByWidth(word: string, room: number): string[] {
  */
 
 function wrap(text: string, width: number, indent: number): readonly string[] {
-	const room = Math.max(20, width - indent);
+	const room = Math.max(2, width - indent);
 	const pad = " ".repeat(indent);
 	const lines: string[] = [];
 	let current = "";
@@ -77,7 +68,8 @@ function wrap(text: string, width: number, indent: number): readonly string[] {
 	// hash or a base64 blob in an SDK diagnostic — so it is cut to fit
 	// rather than allowed to run past the terminal and wrap at column zero,
 	// which is exactly the ragged left edge this function exists to avoid.
-	const words = text
+	const words = terminalText(text)
+		.trim()
 		.split(/\s+/)
 		.flatMap((word) =>
 			word.length <= room ? [word] : chunkByWidth(word, room),
@@ -98,109 +90,150 @@ function wrap(text: string, width: number, indent: number): readonly string[] {
 	return lines.map((line, index) => (index === 0 ? line : pad + line));
 }
 
+/** Unassessed rows the compact report lists before pointing to --details. */
+const UNASSESSED_SHOWN = 3;
+
+/** Characters of a row's text the compact report shows; --details shows all. */
+const COMPACT_TEXT_SHOWN = 240;
+
+function clip(text: string, limit: number): string {
+	const points = Array.from(text);
+	return points.length <= limit
+		? text
+		: `${points.slice(0, limit).join("").trimEnd()}… (use --details for the full text)`;
+}
+
 export function renderPretty(input: PrettyInput): string {
-	const { color, width } = input;
-	const lines: string[] = [
+	const { color, compact, results } = input;
+	const width = Math.max(24, input.width);
+	const {
+		label,
+		exitCode,
+		counts,
+		findings,
+		unassessed,
+		passed,
+		coverageNote,
+	} = reportOverview(results);
+	const tone =
+		exitCode === 1 ? "red" : exitCode === 0 && passed > 0 ? "green" : "yellow";
+	const headline = [label, ...counts, `exit ${exitCode}`].join(" · ");
+	const lines = [
 		"",
-		`  ${style(`${input.standard} Conformance`, "bold", color)}  ${style(input.contractId, "dim", color)}`,
+		`  ${style(`${input.standard} Conformance`, "bold", color)}`,
+		...wrap(headline, width, 2).map((line, index) =>
+			style(index === 0 ? `  ${line}` : line, tone, color),
+		),
+		...wrap(coverageNote ?? "", width, 2).map((line, index) =>
+			index === 0 ? `  ${line}` : line,
+		),
+		...wrap(`Contract ${input.contractId}`, width, 2).map((line, index) =>
+			index === 0 ? `  ${line}` : line,
+		),
 		"",
 	];
 
-	// One id column across every layer, so the verdicts line up even though
-	// the groups print separately.
+	const labelFor = compact?.label ?? ((id: string) => id);
+	const shown = (text: string) =>
+		compact === undefined ? text : clip(text, COMPACT_TEXT_SHOWN);
 	const idWidth = Math.max(
-		...input.results.map((result) => result.id.length),
 		12,
+		...results.map((result) => labelFor(result.id).length),
 	);
+	const column = 6 + idWidth + 2;
+	const stacked = width - column < 24;
 
-	for (const layer of LAYER_ORDER) {
-		const inLayer = input.results.filter((result) => result.layer === layer);
-		if (inLayer.length === 0) {
-			continue;
-		}
-		const passed = countByStatus(inLayer, "PASS");
+	function appendDetail(text: string, indent: number) {
+		const [first = "", ...continuation] = wrap(text, width, indent);
 		lines.push(
-			`  ${style(layer, "blue", color)} ${style(`(${passed}/${inLayer.length})`, "dim", color)}`,
+			...[`${" ".repeat(indent)}${first}`, ...continuation].map((line) =>
+				style(line, "dim", color),
+			),
 		);
-		for (const result of inLayer) {
+	}
+
+	function appendRows(
+		title: string,
+		rows: readonly CheckResult[],
+		{ showExpected = true, hidden = 0 } = {},
+	) {
+		if (rows.length === 0) return;
+		lines.push(`  ${style(title, "blue", color)}`);
+		for (const result of rows) {
 			const glyph = style(
 				STATUS_GLYPH[result.status],
 				VERDICT_COLOR[result.status],
 				color,
 			);
-			const id = padVisible(result.id, idWidth);
-			const indent = 4 + visibleWidth(glyph) + 1 + idWidth + 2;
-			const prose = wrap(result.actual, width, indent);
-			lines.push(`    ${glyph} ${style(id, "dim", color)}  ${prose[0] ?? ""}`);
-			for (const extra of prose.slice(1)) {
-				lines.push(extra);
+			const id = labelFor(result.id);
+			const indent = stacked ? 6 : column;
+			const [first = "", ...rest] = wrap(shown(result.actual), width, indent);
+			if (stacked) {
+				const [name = "", ...nameContinuation] = wrap(id, width, indent);
+				lines.push(
+					`    ${glyph} ${name}`,
+					...nameContinuation,
+					`${" ".repeat(indent)}${first}`,
+					...rest,
+				);
+			} else {
+				lines.push(
+					`    ${glyph} ${padVisible(id, idWidth)}  ${first}`,
+					...rest,
+				);
 			}
-			// Only a non-PASS owes an explanation; a PASS that printed its
-			// expectation too would double the output for no new information.
 			if (result.status !== "PASS") {
-				// `wrap` already pads its own continuations to `indent`, so the
-				// prefix goes on the first line only — prefixing every line
-				// would indent the tail twice and stagger it off to the right.
-				const detail = wrap(`expected: ${result.expected}`, width, indent);
-				for (const [index, line] of detail.entries()) {
-					const text = index === 0 ? `${" ".repeat(indent)}${line}` : line;
-					lines.push(style(text, "dim", color));
+				if (showExpected) {
+					appendDetail(`expected: ${result.expected}`, indent);
+				}
+				// The cause of a SKIPPED row lives only here: its `actual` is the
+				// runner's generic "check did not complete".
+				if (result.evidence.error !== undefined) {
+					appendDetail(`error: ${shown(result.evidence.error)}`, indent);
 				}
 			}
+		}
+		if (hidden > 0) {
+			lines.push(
+				`    ${style(`and ${hidden} more (use --details)`, "dim", color)}`,
+			);
 		}
 		lines.push("");
 	}
 
-	const failed = countByStatus(input.results, "FAIL");
-	const unassessed =
-		countByStatus(input.results, "UNVERIFIABLE") +
-		countByStatus(input.results, "SKIPPED");
-	const passed = countByStatus(input.results, "PASS");
-	// Derived from exitCodeFor, not re-derived: the verdict must agree with
-	// the process exit, including the two cases a FAIL/unassessed count
-	// cannot see — a required member the contract does not implement (exit
-	// 1) and a run that assessed nothing at all (exit 2).
-	const missingRequired = input.results.filter(
-		(result) =>
-			result.status === "NOT_IMPLEMENTED" && result.requirement === "required",
-	).length;
-	let verdict: string;
-	if (input.results.length === 0) {
-		verdict = style("no checks ran", "yellow", color);
-	} else {
-		switch (exitCodeFor(input.results)) {
-			case 1: {
-				const parts = [
-					failed > 0 ? `${failed} violation${failed === 1 ? "" : "s"}` : null,
-					missingRequired > 0
-						? `${missingRequired} required member${missingRequired === 1 ? "" : "s"} missing`
-						: null,
-				].filter((part) => part !== null);
-				verdict = style(`${parts.join(", ")} found`, "red", color);
-				break;
-			}
-			case 2:
-				verdict = style(
-					`no violation found, ${unassessed} unassessed`,
-					"yellow",
-					color,
-				);
-				break;
-			default:
-				// Exit 0 with nothing exercised: a suite of `optional`
-				// members the contract does not declare. Conformant, since
-				// optionality excuses absence — but green "conformant" over
-				// "0/1 checks held" reads as a pass for a run that asked
-				// nothing, so it says which it is.
-				verdict =
-					passed === 0
-						? style("nothing exercised, no violation", "yellow", color)
-						: style("conformant", "green", color);
+	if (compact === undefined) {
+		for (const layer of LAYER_ORDER) {
+			const rows = results.filter((result) => result.layer === layer);
+			appendRows(
+				`${layer} (${countByStatus(rows, "PASS")}/${rows.length})`,
+				rows,
+			);
 		}
+	} else {
+		appendRows("Findings", findings);
+		appendRows("Unassessed checks", unassessed.slice(0, UNASSESSED_SHOWN), {
+			showExpected: false,
+			hidden: Math.max(0, unassessed.length - UNASSESSED_SHOWN),
+		});
+
+		if (exitCode === 0) {
+			const highlights = results.filter(
+				(result) =>
+					result.status === "PASS" && compact.highlightIds.includes(result.id),
+			);
+			appendRows("Evidence", highlights);
+			if (highlights.length > 0) {
+				lines.push(
+					...wrap(
+						"Balance and allowance changes are in base units.",
+						width,
+						2,
+					).map((line, index) => (index === 0 ? `  ${line}` : line)),
+					"",
+				);
+			}
+		}
+		if (results.length > 0) lines.push("  Use --details for every check.", "");
 	}
-	lines.push(
-		`  ${verdict}${style(` · ${passed}/${input.results.length} checks held`, "dim", color)}`,
-		"",
-	);
 	return lines.join("\n");
 }
