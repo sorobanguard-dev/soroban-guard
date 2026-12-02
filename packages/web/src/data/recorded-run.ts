@@ -3,7 +3,7 @@
  *
  * Not illustrative numbers. This is the logged run of 2026-09-27 against
  * `fixtures/vulnerable-token` as deployed on testnet, row for row, with
- * `actual` quoting what the report printed. A site for a conformance tool
+ * `actual` summarizing the observed evidence. A site for a conformance tool
  * should not put invented verdicts on its front page — and the tally the
  * page displays is counted from this array, so it cannot drift from it
  * either.
@@ -86,7 +86,7 @@ export const RECORDED_RUN: readonly RecordedRow[] = [
 		status: "FAIL",
 		id: "sep41-transfer-negative-amount",
 		actual:
-			"a transfer of -1 succeeded; the holder gained, consistent with the contract reading it as a transfer in the opposite direction — anyone can withdraw from anyone",
+			"a transfer of -1 succeeded; the holder gained, consistent with the contract reading it as a transfer in the opposite direction",
 		expected: "a negative amount must be refused",
 	},
 	{
