@@ -255,7 +255,7 @@ export const negativeAmountTransferCheck = {
 		const direction =
 			after.kind === "value"
 				? after.amount > holder.amount
-					? "the holder gained, consistent with the contract reading it as a transfer in the opposite direction — anyone can withdraw from anyone"
+					? "the holder gained, consistent with the contract reading it as a transfer in the opposite direction"
 					: after.amount < holder.amount
 						? "the holder lost, consistent with the sign being discarded rather than honoured"
 						: recipientMoved === "lost"

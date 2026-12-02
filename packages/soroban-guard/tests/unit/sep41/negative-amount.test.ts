@@ -69,7 +69,7 @@ describe("negativeAmountTransferCheck", () => {
 		);
 		expect(result.status).toBe("FAIL");
 		expect(result.actual).toContain("opposite direction");
-		expect(result.actual).toContain("anyone can withdraw from anyone");
+		expect(result.actual).toContain("the holder gained");
 		expect(result.evidence.txHash).toBe("abc123");
 	});
 
