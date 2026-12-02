@@ -53,9 +53,26 @@ const BADGE: Record<CheckStatus, string> = {
 	NOT_IMPLEMENTED: "NOT_IMPLEMENTED",
 };
 
-/** Markdown table cells cannot hold a raw pipe or newline. */
-function cell(text: string): string {
-	return text.replace(/\|/g, "\\|").replace(/\r?\n/g, " ");
+/**
+ * One line of text. A newline inside a table row or list item would end the
+ * block, so line breaks, other control characters, line and paragraph
+ * separators, and bidi overrides that reorder the text become spaces.
+ */
+function oneLine(text: string): string {
+	return text.replace(/(?:\p{Cc}|\p{Zl}|\p{Zp}|\p{Bidi_Control})+/gu, " ");
+}
+
+/**
+ * Quoted prose (contract strings, RPC diagnostics) escaped to render as the
+ * text it is, in a table cell or a list item. Escapes what can open markup
+ * (code spans, links, HTML, emphasis, entities) and `|`, which ends a table
+ * cell. One pass, so the backslashes it adds are never escaped again; an
+ * underscore inside a word cannot open emphasis and stays bare.
+ */
+function inline(text: string): string {
+	return oneLine(text)
+		.replace(/[\\`*[\]<>|~&]/g, "\\$&")
+		.replace(/(?<![\p{L}\p{N}])_|_(?![\p{L}\p{N}])/gu, "\\_");
 }
 
 /**
@@ -165,7 +182,9 @@ function evidenceLines(result: CheckResult): readonly string[] {
 		parts.push(`ledger: ${evidence.ledger}`);
 	}
 	if (evidence.error !== undefined) {
-		parts.push(`error: ${code(cell(evidence.error))}`);
+		// A list item, not a table: a code span shows a backslash literally, so
+		// escaping `|` here would print `\|` in place of every pipe.
+		parts.push(`error: ${code(oneLine(evidence.error))}`);
 	}
 	return parts;
 }
@@ -177,7 +196,8 @@ export function renderMarkdownReport(input: MarkdownReportInput): string {
 		`| | |`,
 		`| --- | --- |`,
 		`| Contract | \`${input.contractId}\` |`,
-		`| Network | \`${cell(input.rpcUrl)}\` |`,
+		// GFM removes `\` before `|` even inside a code span in a table cell.
+		`| Network | ${code(oneLine(input.rpcUrl).replace(/\|/g, "\\|"))} |`,
 		`| Run at | ${input.ranAt} |`,
 		`| Checks | ${input.results.length} |`,
 		"",
@@ -216,8 +236,8 @@ export function renderMarkdownReport(input: MarkdownReportInput): string {
 		);
 		for (const result of inLayer) {
 			lines.push(
-				`| \`${result.id}\` | ${cell(result.clause)} | ${result.requirement} ` +
-					`| ${BADGE[result.status]} | ${cell(result.actual)} |`,
+				`| \`${result.id}\` | ${inline(result.clause)} | ${result.requirement} ` +
+					`| ${BADGE[result.status]} | ${inline(result.actual)} |`,
 			);
 		}
 		lines.push("");
@@ -229,8 +249,8 @@ export function renderMarkdownReport(input: MarkdownReportInput): string {
 				continue;
 			}
 			lines.push(`### \`${result.id}\``, "");
-			lines.push(`- expected: ${result.expected}`);
-			lines.push(`- observed: ${result.actual}`);
+			lines.push(`- expected: ${inline(result.expected)}`);
+			lines.push(`- observed: ${inline(result.actual)}`);
 			for (const part of evidence) {
 				lines.push(`- ${part}`);
 			}
