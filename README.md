@@ -4,19 +4,18 @@
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 [![npm](https://img.shields.io/npm/v/soroban-guard.svg)](https://www.npmjs.com/package/soroban-guard)
 
-Conformance testing for deployed [SEP-41](https://github.com/stellar/stellar-protocol/blob/master/ecosystem/sep-0041.md)
-Soroban token contracts on Stellar **testnet**. Point it at a contract,
-it exercises the interface for real — reads, writes, and refusals — and
-reports which clauses hold, with evidence.
+Test a deployed [SEP-41](https://github.com/stellar/stellar-protocol/blob/master/ecosystem/sep-0041.md)
+token on Stellar. Soroban Guard checks reads, writes, and refusals. Reports
+include the observed result and transaction evidence for settled writes.
 
-Try it in the browser at **[sorobanguard.com](https://sorobanguard.com)**,
-or watch the walkthrough — the CLI and the web checker, start to finish:
-
-[![soroban-guard walkthrough on YouTube](https://img.youtube.com/vi/3O7mqaajuCk/hqdefault.jpg)](https://youtu.be/3O7mqaajuCk)
+**[Open the browser checker](https://sorobanguard.com/run)** ·
+**[See signed Testnet results](https://sorobanguard.com/results)** ·
+**[Get the CLI](#install)**
 
 - [Status](#status)
 - [Install](#install)
 - [Usage](#usage)
+  - [Read-only runs](#read-only-runs)
   - [CLI progress](#cli-progress)
   - [Example reports](#example-reports)
   - [Checking writes](#checking-writes)
@@ -27,16 +26,15 @@ or watch the walkthrough — the CLI and the web checker, start to finish:
 - [Current limitations](#current-limitations)
 - [License](#license)
 
-> **Scope, stated plainly:** this checks **SEP-41 token contracts only**,
-> and is built for **testnet**. Reads on other networks need a funded account
-> supplied through `OWNER_ADDRESS` or `OWNER_SECRET`. The CLI allows writes
-> by default on Testnet, Futurenet, and the standard standalone network.
-> Writes on other networks require `--allow-non-testnet-write`. A full run
-> burns units where it lands. The name is broader than the tool — it does
-> not audit arbitrary Soroban contracts, review WASM, or check any other SEP.
-> A contract that passes here has been shown to honour the SEP-41
-> interface as this suite exercises it; that is not a security audit, and
-> no run of this tool should be read as one.
+> **Scope.** Soroban Guard checks SEP-41 token conformance. The browser
+> checker runs on Stellar Testnet. The CLI defaults to Testnet and supports
+> [read-only runs on other networks](#read-only-runs) with an existing
+> funded account, a Soroban RPC URL, and the matching network passphrase.
+>
+> Signed runs submit real transactions and burn token units. The CLI
+> allows signing on Testnet, Futurenet, and the standard standalone
+> network by default. Signing elsewhere requires
+> `--allow-non-testnet-write`. See [Scope](#scope) for coverage limits.
 
 ## Status
 
@@ -68,60 +66,39 @@ node packages/soroban-guard/src/cli.ts <contract-id>
 
 ## Usage
 
-This is the final report from a testnet run with no keys or addresses
-configured. Three checks passed. The other thirteen name the balances,
-accounts, or signing keys the run needs to assess them. For a signed
-example, see [Checking writes](#checking-writes).
+Open a [signed Testnet report](https://sorobanguard.com/results) to see
+all 16 checks with evidence. For your own token, choose a read-only probe
+or [run with Testnet signing keys](#checking-writes).
 
-```
-SEP-41 Conformance — CA5UTUUPHYL5K22UBRUVC37EARZUGYOSGK3IKIXG2JLCC5ZZLI4BDWDM
+### Read-only runs
 
-  ✓ sep41-decimals  returned 7
-  ? sep41-balance  balance is 0 on a generated probe address; set OWNER_ADDRESS for a real assertion
-    expected: non-negative balance for the holder
-  ? sep41-allowance  allowance is 0 between addresses that never interacted; set OWNER_ADDRESS and SPENDER_ADDRESS to a real approving pair
-    expected: non-negative allowance from owner to spender
-  ✓ sep41-name  name is "Comet Pool Token"
-  ✓ sep41-symbol  symbol is "CPAL"
-  ? sep41-transfer_from-unauthorized  no signing authority for the spender; set SPENDER_SECRET to attempt a spend the contract should refuse
-    expected: transfer_from refuses a spender with no allowance from the holder
-  ? sep41-transfer-zero-amount  no signing authority for the holder; set OWNER_SECRET to attempt a transfer that must not move value
-    expected: a transfer of zero leaves both balances unchanged
-  ? sep41-transfer-negative-amount  no signing authority for the holder; set OWNER_SECRET to attempt a transfer the contract should refuse
-    expected: transfer refuses a negative amount
-  ? sep41-transfer-over-balance  no signing authority for the holder; set OWNER_SECRET to attempt a transfer the contract should refuse
-    expected: transfer refuses to move more than the holder's balance
-  ? sep41-transfer-self  no signing authority for the holder; set OWNER_SECRET to attempt a transfer that must not move value
-    expected: a transfer to oneself leaves the balance unchanged
-  ? sep41-transfer  no signing authority for the holder; set OWNER_SECRET to an account that both signs and holds this token
-    expected: transfer moves the amount from holder to recipient
-  ? sep41-approve  no signing authority for the holder; set OWNER_SECRET to the account granting the allowance
-    expected: approve sets the spender's allowance to the given amount
-  ? sep41-transfer_from  transfer_from needs both keys: OWNER_SECRET to grant the allowance and SPENDER_SECRET to spend it
-    expected: transfer_from moves the amount and consumes the spender's allowance
-  ? sep41-burn  no signing authority for the holder; set OWNER_SECRET to an account that both signs and holds this token
-    expected: burn removes the amount from the holder's balance
-  ? sep41-burn_from  burn_from needs both keys: OWNER_SECRET to grant the allowance and SPENDER_SECRET to spend it
-    expected: burn_from removes the amount from the holder and consumes the allowance
-  ? sep41-transfer_from-expired  expired-allowance needs both keys: OWNER_SECRET to grant the allowance and SPENDER_SECRET to attempt the spend
-    expected: transfer_from refuses a spend against an allowance whose live_until_ledger has passed
-
-3 pass, 0 fail, 0 skipped, 13 unverifiable, 0 not implemented (16 checks)
-by layer: interface 3/3 pass · behavior 0/13 pass
-```
-
-Every non-passing row says what it needs, so the report never implies
-coverage it does not have. A member no check assessed would appear the same
-way, as an explicit row rather than a silent omission.
-
-An unconfigured run generates probe addresses and funds the owner from
-Friendbot. A generated probe holds none of the token under test, so balance
-and allowance report `UNVERIFIABLE` rather than a vacuous pass. Point them at an address that
-actually holds the token for a real assertion:
+Try this Testnet probe with the Soroban Example Token. The command clears
+both signing keys for the invocation.
 
 ```sh
-OWNER_ADDRESS=G... SPENDER_ADDRESS=G... \
-  soroban-guard <contract-id>
+OWNER_SECRET= SPENDER_SECRET= \
+  npx soroban-guard CDABMBRIDJKHHNYHEQLE3GEINB5EKHGW62SDEXEOKNPKUF2MEJQVYLV5 \
+  --rpc-url https://soroban-testnet.stellar.org \
+  --passphrase 'Test SDF Network ; September 2015'
+```
+
+An unconfigured run can check the token's name, symbol, and decimals.
+The question mark (`?`) means `UNVERIFIABLE`. A balance, allowance, or
+write check may need accounts or signing keys to establish a verdict.
+An incomplete run with no finding exits `2`. A Testnet reset can remove
+the example deployment.
+
+For Mainnet, set `OWNER_ADDRESS` to an existing funded public account
+and supply a Mainnet Soroban RPC endpoint and passphrase. Supply
+`SPENDER_ADDRESS` too if you want to check the allowance for a specific
+account pair. Replace the two `G...` placeholders with public account
+addresses to read the Mainnet native XLM contract.
+
+```sh
+OWNER_SECRET= SPENDER_SECRET= OWNER_ADDRESS="G..." SPENDER_ADDRESS="G..." \
+  npx soroban-guard CAS3J7GYLGXMF6TDJBBYYSE3HQ6BBSMLNUQ34T6TZMYMW2EVH34XOWMA \
+  --rpc-url https://mainnet.sorobanrpc.com \
+  --passphrase 'Public Global Stellar Network ; September 2015'
 ```
 
 Machine-readable and committable reports:
@@ -177,56 +154,10 @@ SPENDER_SECRET=$(stellar keys secret spender) \
   soroban-guard <contract-id>
 ```
 
-This signed run against a Stellar Asset Contract on testnet passed all
-sixteen checks. The final report appears after the progress rows:
-
-```
-SEP-41 Conformance — CARQGEM3RDSWA2SRZDL6LDBOEQWQHS74BOL5V62QXIGMOBIMIX5YTYYN
-
-  ✓ sep41-decimals  returned 7
-  ✓ sep41-balance  balance is 898999960
-  ✓ sep41-allowance  allowance is 0
-  ✓ sep41-name  name is "TEST:GAY3IYUGLOBCIFRCDULGBSR4VYREU4BITUAIYTUD64KN232LJBOHSUGY"
-  ✓ sep41-symbol  symbol is "TEST"
-  ✓ sep41-transfer_from-unauthorized  an unauthorized spend was refused
-  ✓ sep41-transfer-zero-amount  the call was accepted and both balances held, at 898999960 and 14
-  ✓ sep41-transfer-self  the call was accepted and the balance held at 898999960
-  ✓ sep41-transfer-negative-amount  a transfer of -1 was refused
-  ✓ sep41-transfer-over-balance  a transfer of 898999961 against a balance of 898999960 was refused
-  ✓ sep41-transfer  holder -1, recipient +1
-  ✓ sep41-approve  allowance is 2 after approving 2 over 1
-  ✓ sep41-transfer_from  holder -1, recipient +1, allowance -1
-  ✓ sep41-burn  holder -1
-  ✓ sep41-burn_from  holder -1, spender 0, allowance -1
-  ✓ sep41-transfer_from-expired  a spend against an allowance that expired at ledger 4903103 was refused at ledger 4903104
-
-16 pass, 0 fail, 0 skipped, 0 unverifiable, 0 not implemented (16 checks)
-by layer: interface 3/3 pass · behavior 13/13 pass
-
-exit 0
-```
-
-And against a token written to be wrong — `fixtures/vulnerable-token`,
-which exists so the checks can be proven to fire — the same suite reports
-findings rather than a wall of red:
-
-```
-  ✓ sep41-transfer-zero-amount  the call was accepted and both balances held, at 1000 and 0
-  ✗ sep41-transfer-self  the holder's balance moved from 1000 to 1001; debiting and crediting the same address must net zero, so a change means one side was applied without the other
-  ✗ sep41-transfer-negative-amount  a transfer of -1 succeeded; the holder gained, consistent with the contract reading it as a transfer in the opposite direction — anyone can withdraw from anyone
-  ? sep41-transfer-over-balance  recipient balance unreadable (balance() returned -1, which is negative; this contract's accounting already went negative earlier in the run, so nothing measured against it can be trusted); cannot establish that neither party is the asset issuer
-
-9 pass, 2 fail, 0 skipped, 5 unverifiable, 0 not implemented (16 checks)
-
-exit 1
-```
-
-Three exit codes, so a pipeline can gate on the answer rather than parse
-the text: **0** conformant, **1** the contract did not meet the standard —
-either a check failed or a required member is not implemented — and **2**
-no verdict was reached. Both runs above are logged row-for-row in
-[docs/verification.md](docs/verification.md), alongside the transaction
-hashes an earlier keyed run produced.
+The [signed SET report](https://sorobanguard.com/reports/set.json) passed
+all 16 checks. The [vulnerable fixture report](docs/examples/CHECKS-vulnerable.md)
+shows two findings, including a self-transfer that increased the holder's
+balance.
 
 Each secret settles its own address, so `*_ADDRESS` is redundant alongside
 it — supply both only if you want the mismatch checked. Each write acts on
