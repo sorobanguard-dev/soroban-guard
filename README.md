@@ -5,12 +5,15 @@
 [![npm](https://img.shields.io/npm/v/soroban-guard.svg)](https://www.npmjs.com/package/soroban-guard)
 
 Test a deployed [SEP-41](https://github.com/stellar/stellar-protocol/blob/master/ecosystem/sep-0041.md)
-token on Stellar. Soroban Guard checks reads, writes, and refusals. Reports
-include the observed result and transaction evidence for settled writes.
+token on Stellar. The CLI defaults to Testnet. Supply signing keys to
+exercise writes and see transaction evidence in the report.
 
 **[Open the browser checker](https://sorobanguard.com/run)** ·
 **[See signed Testnet results](https://sorobanguard.com/results)** ·
 **[Get the CLI](#install)**
+
+On Testnet, [SET passed all 16 checks](https://sorobanguard.com/reports/set.json).
+[Native XLM passed 14 and failed both burn checks](https://sorobanguard.com/reports/xlm.json).
 
 - [Status](#status)
 - [Install](#install)
@@ -26,23 +29,13 @@ include the observed result and transaction evidence for settled writes.
 - [Current limitations](#current-limitations)
 - [License](#license)
 
-> **Scope.** Soroban Guard checks SEP-41 token conformance. The browser
-> checker runs on Stellar Testnet. The CLI defaults to Testnet and supports
-> [read-only runs on other networks](#read-only-runs) with an existing
-> funded account, a Soroban RPC URL, and the matching network passphrase.
->
-> Signed runs submit real transactions and burn token units. The CLI
-> allows signing on Testnet, Futurenet, and the standard standalone
-> network by default. Signing elsewhere requires
-> `--allow-non-testnet-write`. See [Scope](#scope) for coverage limits.
-
 ## Status
 
 | Area | Status |
 |---|---|
 | Reads (`decimals`, `balance`, `allowance`, `name`, `symbol`) | Done, live on testnet |
 | Writes (`transfer`, `approve`, `transfer_from`, `burn`, `burn_from`) | Done, asserted against on-chain deltas |
-| Negative checks (unauthorized, over-balance, negative, expired, zero, self) | Done, proven to fire against `fixtures/vulnerable-token` |
+| Negative checks (unauthorized, over-balance, negative, expired, zero, self) | The recorded fixture run exposed defects in self-transfer and negative transfers. |
 | Reports (terminal, `md`, `json`) | Done — `--format` |
 | Browser UI | Same suite, signed by Varial (formerly Freighter). A demo token with a faucet lets you run all sixteen from one wallet. |
 | Events layer | Not started — balances asserted, topics unread |
@@ -73,10 +66,11 @@ or [run with Testnet signing keys](#checking-writes).
 ### Read-only runs
 
 Try this Testnet probe with the Soroban Example Token. The command clears
-both signing keys for the invocation.
+inherited keys and addresses for this invocation. The CLI may fund the
+generated probe account through Testnet Friendbot.
 
 ```sh
-OWNER_SECRET= SPENDER_SECRET= \
+OWNER_SECRET= SPENDER_SECRET= OWNER_ADDRESS= SPENDER_ADDRESS= \
   npx soroban-guard CDABMBRIDJKHHNYHEQLE3GEINB5EKHGW62SDEXEOKNPKUF2MEJQVYLV5 \
   --rpc-url https://soroban-testnet.stellar.org \
   --passphrase 'Test SDF Network ; September 2015'
@@ -140,6 +134,11 @@ To get one for your own token without installing anything, run it at
 
 ### Checking writes
 
+Use funded Testnet accounts for the examples below. Signed runs submit
+real transactions and can burn token units. The CLI allows writes by
+default on Testnet, Futurenet, and the standard standalone network.
+Mainnet and custom passphrases require `--allow-non-testnet-write`.
+
 Five members change state, so they have to be signed. Without a key they
 report `UNVERIFIABLE` — never `FAIL`, because a missing key says nothing
 about the contract. `transfer` and `burn` need the holder's key;
@@ -151,13 +150,10 @@ run alone:
 ```sh
 OWNER_SECRET=$(stellar keys secret owner) \
 SPENDER_SECRET=$(stellar keys secret spender) \
-  soroban-guard <contract-id>
+  npx soroban-guard <contract-id> \
+  --rpc-url https://soroban-testnet.stellar.org \
+  --passphrase 'Test SDF Network ; September 2015'
 ```
-
-The [signed SET report](https://sorobanguard.com/reports/set.json) passed
-all 16 checks. The [vulnerable fixture report](docs/examples/CHECKS-vulnerable.md)
-shows two findings, including a self-transfer that increased the holder's
-balance.
 
 Each secret settles its own address, so `*_ADDRESS` is redundant alongside
 it — supply both only if you want the mismatch checked. Each write acts on
@@ -342,26 +338,21 @@ is a violation of the clause as written, not a variation the tool tolerates.
   suite marks undeclared members `NOT_IMPLEMENTED` without a call. For
   Stellar Asset Contracts and WASM tokens whose spec cannot be read, the
   suite attempts each member by name.
-* The negative checks are proven to fire. A token that passes every check
-  tells you nothing on its own — a check that never fires looks exactly
-  like one that fires correctly. `fixtures/vulnerable-token` is a SEP-41
-  token written to be wrong in named ways, and the guard reports two of
-  them as failures — a self-transfer that nets the amount, and a negative
-  amount taken as a direction — while still passing the nine checks it
-  should. The other two flaws report UNVERIFIABLE rather than FAIL: the
-  negative amount leaves an account below zero, and a contract whose
-  accounting is already unsound cannot have its remaining rules tested in
-  the same run. See its [README](fixtures/vulnerable-token/README.md) and
-  the 2026-09-27 entries in
-  [docs/verification.md](docs/verification.md).
+* The [recorded fixture run](docs/examples/CHECKS-vulnerable.md) found two
+  defects. A self-transfer increased the holder's balance, and a transfer
+  with a negative amount succeeded. The resulting negative balance left
+  five later checks UNVERIFIABLE.
+* The `transfer_from` check uses the spender as the recipient. It verifies
+  the balance movement and allowance consumption for that pair. A
+  [transfer to a third account](https://github.com/sorobanguard-dev/soroban-guard/issues/55)
+  remains untested.
 * **Native XLM fails both burn checks.** The Stellar Asset Contract
   deliberately refuses `burn` and `burn_from` for XLM, while SEP-41
   requires both methods. See [issue #1](https://github.com/sorobanguard-dev/soroban-guard/issues/1).
   The four transfer checks use the settled operation's balance changes so
-  they can judge the movement separately from network fees. They report
-  UNVERIFIABLE when those changes are unavailable. The published 0.5.1 CLI
-  used balance reads for these checks, so its XLM report has four fee-related
-  UNVERIFIABLE rows.
+  they can judge the movement separately from network fees. Incomplete
+  metadata leaves the balance assertion UNVERIFIABLE unless the available
+  evidence already proves a wrong delta.
 * SAC specifics the checks actually observe: `balance` and `allowance`
   against an address with no trustline trap with "trustline entry is
   missing", which is reported UNVERIFIABLE — no standing to ask — rather
