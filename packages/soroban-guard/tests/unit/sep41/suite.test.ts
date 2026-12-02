@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { exitCodeFor } from "../../../src/core/report.ts";
 import type { CheckResult } from "../../../src/core/types.ts";
 import {
 	SEP41_MEMBERS,
@@ -41,8 +42,7 @@ describe("SEP41_MEMBERS", () => {
 
 describe("suite coverage convention", () => {
 	// An id is `sep41-<member>`, optionally with a `-suffix` naming a
-	// variant of that clause. Both forms must resolve to a member, or the
-	// check opens a phantom gap row beside itself.
+	// variant of that clause, so every id names the member it exercises.
 	it("every check id resolves to a member of SEP41_MEMBERS", () => {
 		expect(sep41Suite.checks.length).toBeGreaterThan(0);
 		for (const check of sep41Suite.checks) {
@@ -55,27 +55,13 @@ describe("suite coverage convention", () => {
 		}
 	});
 
-	// burn is a prefix of burn_from, so a shortest-first match would credit
-	// a burn_from check to burn and leave burn_from looking unassessed.
-	it("attributes a variant id to its longest matching member", () => {
-		const results = withCoverageGaps([
-			{
-				id: "sep41-burn_from-unauthorized",
-				clause: "SEP-41 §burn_from",
-				layer: "behavior",
-				requirement: "required",
-				status: "PASS",
-				expected: "x",
-				actual: "y",
-				evidence: {},
-				durationMs: 0,
-			},
-		]);
-		const gaps = results.filter(
-			(r) => r.actual === "not assessed by this suite",
-		);
-		expect(gaps.map((r) => r.id)).not.toContain("sep41-burn_from");
-		expect(gaps.map((r) => r.id)).toContain("sep41-burn");
+	// Coverage is keyed on base ids, so a suite missing one would report its
+	// own member as unassessed on every run.
+	it("has a base check for every member", () => {
+		const ids = new Set(sep41Suite.checks.map((check) => check.id));
+		for (const member of SEP41_MEMBERS) {
+			expect(ids.has(`sep41-${member}`), `sep41-${member}`).toBe(true);
+		}
 	});
 });
 
@@ -111,6 +97,23 @@ describe("withCoverageGaps", () => {
 		expect(
 			results.slice(2).every((result) => result.status === "UNVERIFIABLE"),
 		).toBe(true);
+	});
+
+	// A passing refusal is not evidence the member itself works: without its
+	// base check the run must not reach exit 0 on the strength of a variant.
+	it("does not let a variant cover a missing base check", () => {
+		const full = SEP41_MEMBERS.map((member) => assessed(`sep41-${member}`));
+		const results = withCoverageGaps([
+			...full.filter(({ id }) => id !== "sep41-transfer"),
+			assessed("sep41-transfer-negative-amount"),
+		]);
+		const gap = results.find(
+			(result) =>
+				result.id === "sep41-transfer" &&
+				result.actual === "not assessed by this suite",
+		);
+		expect(gap?.status).toBe("UNVERIFIABLE");
+		expect(exitCodeFor(results)).toBe(2);
 	});
 
 	it("ignores ids outside the convention without inventing rows", () => {
