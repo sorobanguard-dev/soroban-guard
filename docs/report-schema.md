@@ -27,8 +27,8 @@ and a numeric `durationMs`. Identify checks by `id`. The prose in
 `clause`, `expected`, `actual`, and `evidence.error` is for people to read
 and may change between releases.
 
-`layer` is `interface`, `behavior`, or `events`. The 0.5.1 suite has
-interface and behavior checks. `requirement` is `required` or `optional`.
+`layer` is `interface`, `behavior`, or `events`. No check uses `events`
+yet. `requirement` is `required` or `optional`.
 
 Evidence fields depend on what the check observed. `before` and `after`
 are string maps keyed by label. Observed balances and allowances are
