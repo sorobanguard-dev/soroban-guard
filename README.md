@@ -115,7 +115,10 @@ three rows are from a signed SEP-41 run.
 
 The terminal shows how long setup or the current check has been running
 and whether it is waiting for a transaction to settle or an allowance to
-expire. Each report retains the full check IDs, such as `sep41-decimals`.
+expire. The interactive final report starts with the verdict and key
+evidence. Add `--details` for every row and the full check IDs, such as
+`sep41-decimals`. Plain text redirected to a file, JSON, and Markdown
+always list every check.
 
 Progress goes to stderr, so `--format json > report.json` saves only the
 final report. Use `--progress` to log progress when stderr is redirected,
