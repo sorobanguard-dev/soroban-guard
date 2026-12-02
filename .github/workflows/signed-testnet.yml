@@ -2,6 +2,11 @@ name: signed testnet
 
 on:
   workflow_dispatch:
+  # Weekly, so an SDK or RPC change that breaks live runs shows up without
+  # waiting for a release. GitHub emails a scheduled run's failure to
+  # whoever last edited this cron line.
+  schedule:
+    - cron: '17 6 * * 1'
 
 permissions:
   contents: read
