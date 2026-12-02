@@ -50,47 +50,22 @@ export const SEP41_MEMBERS: readonly string[] = [
 ];
 
 /**
- * The suite's check for a member, if any. Convention: check ids are
- * `sep41-<member>`; pinned by unit test so a renamed id fails loudly
- * instead of silently opening a phantom gap row.
- */
-function memberOf(resultId: string): string | null {
-	if (!resultId.startsWith("sep41-")) {
-		return null;
-	}
-	const rest = resultId.slice("sep41-".length);
-	// Longest match wins, and it has to: `burn` is a prefix of `burn_from`,
-	// so a shortest-first match would credit a burn_from check to burn and
-	// open a phantom gap row next to a check that ran. A member may carry a
-	// `-suffix` naming a variant — a negative check, say — and still count
-	// as covering its clause.
-	let best: string | null = null;
-	for (const member of SEP41_MEMBERS) {
-		if (rest !== member && !rest.startsWith(`${member}-`)) {
-			continue;
-		}
-		if (best === null || member.length > best.length) {
-			best = member;
-		}
-	}
-	return best;
-}
-
-/**
  * Append UNVERIFIABLE rows for required members no check assessed, so the
  * report shows the gap and the exit code reflects it. Without this, a suite
  * would exit 0 — "verified conformant" — on the strength of the members it
  * happens to cover, while approve, burn and friends went unexamined.
+ *
+ * A member is covered only by its base check, `sep41-<member>`. A variant
+ * such as `sep41-transfer-negative-amount` exercises one refusal, not the
+ * member's behaviour, so it never stands in for a missing base check.
  */
 export function withCoverageGaps(
 	results: readonly CheckResult[],
 ): CheckResult[] {
-	const covered = new Set(
-		results
-			.map((result) => memberOf(result.id))
-			.filter((member): member is string => member !== null),
-	);
-	const gaps = SEP41_MEMBERS.filter((member) => !covered.has(member)).map(
+	const ran = new Set(results.map((result) => result.id));
+	const gaps = SEP41_MEMBERS.filter(
+		(member) => !ran.has(`sep41-${member}`),
+	).map(
 		(member): CheckResult => ({
 			id: `sep41-${member}`,
 			clause: `SEP-41 §${member}`,
