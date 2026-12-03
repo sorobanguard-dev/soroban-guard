@@ -15,10 +15,27 @@ log, not here.
 
 ## [Unreleased]
 
+## [0.5.3] — 2026-12-03
+
+### Added
+
+- `--details` shows every check in the interactive terminal report.
+
 ### Changed
 
-- Interactive CLI reports open with the verdict and show findings, unassessed
-  checks, or evidence highlights. Use `--details` to see every check.
+- CLI and browser reports lead with the verdict and highlight findings or
+  evidence. An interface-only result explains that token behavior is unverified.
+- The quickstart links signed Testnet reports and documents read-only runs
+  on Mainnet with funded public accounts.
+- A negative-transfer finding describes the balance changes the check observed.
+
+### Fixed
+
+- Strip terminal control characters from report text and escape Markdown
+  in check descriptions and diagnostics.
+- Count a SEP-41 member as covered when its base check runs. A variant alone
+  leaves that member unassessed.
+- Preserve the message from plain-object RPC errors.
 
 ## [0.5.2] — 2026-12-01
 

@@ -80,6 +80,7 @@ describe("CHANGELOG.md", () => {
 			(release) => release.version !== "Unreleased",
 		);
 		expect(numbered.map((r) => r.version)).toEqual([
+			"0.5.3",
 			"0.5.2",
 			"0.5.1",
 			"0.5.0",
