@@ -316,9 +316,9 @@ live network, and reports which SEP-41 clauses it satisfies.
 
 ## Scope
 
-Conformance, not security. A passing report does **not** mean a token is safe:
-it says nothing about admin mint capability, upgradeability, or blacklists —
-all of which are SEP-41-conformant and all of which can still cause loss.
+A passing report shows which SEP-41 behaviors the suite verified.
+Assessing token security, including admin minting, upgrade authority, and
+blocklists, requires a separate security audit.
 
 A passing `transfer` does not by itself mean the contract checks
 authorization: an authorized move landing proves the happy path, not the
