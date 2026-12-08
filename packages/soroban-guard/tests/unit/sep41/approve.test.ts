@@ -96,6 +96,20 @@ describe("approveCheck", () => {
 		expect(result.evidence.confirmTxHash).toBe("second");
 	});
 
+	it("keeps the first receipt when the confirmation cannot be submitted", async () => {
+		vi.spyOn(invoke, "submitWrite")
+			.mockResolvedValueOnce(APPLIED)
+			.mockRejectedValueOnce(new Error("stale simulation; nothing was sent"));
+		const result = await approveCheck.run(
+			writeCtx(sequencedServer([okResponse(0n), okResponse(1n)])),
+		);
+		expect(result.status).toBe("UNVERIFIABLE");
+		expect(result.evidence.txHash).toBe("abc123");
+		expect(result.evidence.after).toEqual({ allowance: "1" });
+		expect(result.evidence.error).toContain("nothing was sent");
+		expect(result.evidence.confirmTxHash).toBeUndefined();
+	});
+
 	it("attributes each approval's state and transaction to itself", async () => {
 		vi.spyOn(invoke, "submitWrite")
 			.mockResolvedValueOnce({ kind: "applied", txHash: "first", ledger: 10 })

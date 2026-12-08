@@ -309,7 +309,23 @@ export const approveCheck = {
 		// separates all three: overwriting lands exactly on it, accumulating
 		// lands on the sum, and ignoring it leaves the previous value.
 		const confirmAmount = after.amount + 1n;
-		const confirmed = await submitApproval(ctx, confirmAmount, after.ledger);
+		// The first approval has already changed the allowance, so a failure
+		// to submit the confirmation keeps its receipt rather than letting the
+		// runner record an error with no evidence.
+		let confirmed: Awaited<ReturnType<typeof submitApproval>>;
+		try {
+			confirmed = await submitApproval(ctx, confirmAmount, after.ledger);
+		} catch (error) {
+			return {
+				...approveMeta,
+				status: "UNVERIFIABLE",
+				expected: EXPECTED,
+				actual:
+					"the first approval applied, but the confirming approval could not be submitted",
+				evidence: { ...settled, error: errorText(error) },
+				durationMs: elapsed(),
+			};
+		}
 		if (confirmed.kind === "timeout") {
 			return {
 				...approveMeta,
