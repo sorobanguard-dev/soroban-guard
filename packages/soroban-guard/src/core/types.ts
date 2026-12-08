@@ -116,6 +116,15 @@ export interface Evidence {
 	 * coherent snapshot — events age out of RPC, this number does not.
 	 */
 	readonly ledger?: number;
+	/**
+	 * The second transaction, when a check confirmed its first write with
+	 * another. `txHash`/`ledger`/`before`/`after` describe the first;
+	 * these describe the confirmation, and `confirmAfter` is the state it
+	 * observed.
+	 */
+	readonly confirmTxHash?: string;
+	readonly confirmLedger?: number;
+	readonly confirmAfter?: Readonly<Record<string, string>>;
 	/** Raw error text when a call trapped, for FAIL and for negative checks. */
 	readonly error?: string;
 }

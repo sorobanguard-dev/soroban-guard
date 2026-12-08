@@ -37,9 +37,11 @@ Keep the values as strings, or check that a value is a decimal integer
 before parsing it with an arbitrary-precision integer type.
 `txHash` identifies a transaction the checker tried to submit, including a
 write whose outcome is still unknown. `ledger` identifies the ledger of
-an observation or settled write. Some checks report additional fields, such as
-`confirmTxHash` for the second approval. A single run can span multiple
-ledgers.
+an observation or settled write. Some checks report additional fields. When
+a check confirmed a write with a second transaction, `confirmTxHash` and
+`confirmLedger` identify it and `confirmAfter` is the state it observed;
+`txHash`, `ledger`, `before` and `after` then describe the first
+transaction. A single run can span multiple ledgers.
 
 ## Check status and exit code
 

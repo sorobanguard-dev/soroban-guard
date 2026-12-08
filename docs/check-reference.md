@@ -245,8 +245,10 @@ For native XLM, both balances are compared within the settled operation.
 ### `sep41-approve` — behavior
 
 Sets the allowance to exactly 1 (overwriting, per the spec) and asserts
-the exact value — including a second approval of 2 when starting from
-zero, where overwrite and accumulate agree. Needs the holder's key.
+the exact value. It then confirms with a second approval of the observed
+allowance plus one, which separates overwriting from accumulating or
+ignoring the approval whatever the starting allowance. Needs the holder's
+key.
 Assertion is absolute, not a delta. Does not check the stored expiration:
 `allowance()` returns the amount alone.
 

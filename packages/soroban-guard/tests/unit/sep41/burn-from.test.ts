@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { grantKey } from "../../../src/sep41/checks/approve.ts";
 import { burnFromCheck } from "../../../src/sep41/checks/burn_from.ts";
+import { ISSUER_SENTINEL_BALANCE } from "../../../src/sep41/checks/shared.ts";
 import {
 	APPLIED,
 	OWNER,
@@ -54,6 +55,22 @@ describe("burnFromCheck", () => {
 	// The delta asserts against the post-setup baseline: the approval was
 	// signed by the holder, so a premise read from before it is stale on a
 	// fee-asset by exactly the network's charge.
+	// The spender's issuer balance is the i64::MAX sentinel, which a burn
+	// does not move: asserting it stayed put would pass for any contract.
+	it("is UNVERIFIABLE when the spender is the asset issuer", async () => {
+		stubSubmit(APPLIED);
+		const result = await burnFromCheck.run(
+			writeCtx(
+				sequencedServer([
+					okResponse(100n),
+					okResponse(ISSUER_SENTINEL_BALANCE),
+				]),
+			),
+		);
+		expect(result.status).toBe("UNVERIFIABLE");
+		expect(result.actual).toContain("spender is the asset issuer");
+	});
+
 	it("asserts against the post-setup baseline, not the premise reads", async () => {
 		stubSubmit(APPLIED);
 		const result = await burnFromCheck.run(

@@ -53,6 +53,10 @@ const REWRITES: readonly (readonly [RegExp, string])[] = [
 		/point SPENDER_ADDRESS at a non-issuer account/g,
 		"enter a counterparty that is not the issuer",
 	],
+	[
+		/point SPENDER_SECRET at a non-issuer account/g,
+		"enter a counterparty that is not the issuer",
+	],
 	[/its key is discarded at exit/g, "nobody holds its key"],
 ];
 

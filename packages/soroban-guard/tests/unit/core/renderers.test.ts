@@ -346,9 +346,23 @@ describe("renderMarkdownReport", () => {
 		it("claims conformance only when every check held", () => {
 			const doc = renderMarkdownReport(common([result("PASS")]));
 			expect(doc).toContain(
-				"Conformant — all 1 checks were exercised and held",
+				"Conformant — no required clause was violated; 1 of 1 checks passed",
 			);
 			expect(doc).toContain("Exit code 0");
+		});
+
+		// A conformant run can contain rows that did not pass (an optional
+		// member the contract does not declare), so the headline must not
+		// claim that every check held.
+		it("counts passes against every row, not only the passing ones", () => {
+			const doc = renderMarkdownReport(
+				common([
+					result("PASS"),
+					result("NOT_IMPLEMENTED", { requirement: "optional" }),
+				]),
+			);
+			expect(doc).toContain("1 of 2 checks passed");
+			expect(doc).not.toContain("all 1 checks");
 		});
 
 		// Exit 0 with nothing exercised: `optional` members the contract does

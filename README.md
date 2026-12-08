@@ -221,7 +221,7 @@ to a keyed run.
 | Code | Meaning |
 | ---- | ------- |
 | `0`  | every required member assessed and conformant |
-| `1`  | a verified violation |
+| `1`  | a verified violation, or a required member the contract does not implement |
 | `2`  | unknown — the run failed, or members went unassessed |
 
 `0` requires a conclusive run, which typically needs both keys and a holder
