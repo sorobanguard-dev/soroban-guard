@@ -151,11 +151,11 @@ rather than depending on `approve` having run first, so each check can be
 run alone:
 
 ```sh
-owner=$(stellar keys secret owner) &&
+(owner=$(stellar keys secret owner) &&
 spender=$(stellar keys secret spender) &&
 OWNER_SECRET=$owner SPENDER_SECRET=$spender npx soroban-guard <contract-id> \
   --rpc-url https://soroban-testnet.stellar.org \
-  --passphrase 'Test SDF Network ; September 2015'
+  --passphrase 'Test SDF Network ; September 2015')
 ```
 
 Each secret settles its own address, so `*_ADDRESS` is redundant alongside
