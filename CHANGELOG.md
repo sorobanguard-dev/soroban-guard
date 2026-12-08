@@ -45,6 +45,9 @@ log, not here.
   claiming all checks held.
 - An invalid RPC URL is reported without repeating the value, so
   credentials embedded in it cannot reach stdout, stderr or logs.
+- Rejected argument values and network passphrases are never repeated in
+  errors; a Stellar secret seed is replaced with a fixed placeholder
+  wherever it would have been printed.
 - Long error messages are written completely before the process exits,
   instead of being cut at the pipe buffer.
 

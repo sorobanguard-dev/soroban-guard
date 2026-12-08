@@ -6,7 +6,7 @@ import { KeypairSigner } from "@stellar/stellar-sdk/contract";
 import { createCliProgress, shortCheckId } from "./cli-progress.ts";
 import { supportsColor } from "./core/ansi.ts";
 import { TESTNET_PASSPHRASE, writeRefusalReason } from "./core/consent.ts";
-import { errorText } from "./core/error-text.ts";
+import { errorText, redactSecretSeeds } from "./core/error-text.ts";
 import { fundAccountInLedger, loadSourceAccount } from "./core/funding.ts";
 import { RPC_TIMEOUT_MS } from "./core/invoke.ts";
 import { renderJsonReport } from "./core/json-report.ts";
@@ -123,7 +123,7 @@ function formatFromArgv(argv: readonly string[]): Format {
  * buffered stream, and a long message through a pipe would be cut at the
  * pipe buffer. `writeSync` blocks until the reader has taken the bytes.
  */
-let redactForOutput = (text: string): string => text;
+let redactForOutput = (text: string): string => redactSecretSeeds(text);
 
 function failWith(format: Format, message: string): never {
 	const safe = redactForOutput(message);
@@ -140,6 +140,38 @@ function failWith(format: Format, message: string): never {
 		writeSync(2, `${safe}\n`);
 	}
 	process.exit(2);
+}
+
+/** The CLI's own flag names, safe to repeat in an error. */
+const OWN_OPTIONS = new Set([
+	"--rpc-url",
+	"--passphrase",
+	"--format",
+	"--details",
+	"--progress",
+	"--no-progress",
+	"--no-color",
+	"--allow-http",
+	"--allow-non-testnet-write",
+	"--help",
+	"--version",
+	"-h",
+	"-V",
+]);
+
+/**
+ * A parse error with any unknown option stripped. The value can be a secret
+ * pasted into the wrong slot (`--S...`), and the library quotes it whole.
+ */
+function argumentError(error: unknown): string {
+	const message = errorText(error);
+	const unknown = /Unknown option '([^']+)'/.exec(message)?.[1];
+	if (unknown === undefined) {
+		return message;
+	}
+	return OWN_OPTIONS.has(unknown)
+		? `unknown option ${unknown}`
+		: "unknown option";
 }
 
 let positionals: string[];
@@ -176,7 +208,7 @@ try {
 } catch (error) {
 	failWith(
 		formatFromArgv(process.argv.slice(2)),
-		`invalid arguments: ${errorText(error)}\n${USAGE}`,
+		`invalid arguments: ${argumentError(error)}\n${USAGE}`,
 	);
 }
 
@@ -338,7 +370,7 @@ if (parsedRpc.username !== "" || parsedRpc.password !== "") {
 const reportedRpcUrl = publicRpcUrl(rpcUrl);
 // The SDK quotes the endpoint in its own errors, so every message leaving
 // the process passes through the same redaction as the persisted report.
-redactForOutput = (text) => redactRpcUrl(text, rpcUrl);
+redactForOutput = (text) => redactSecretSeeds(redactRpcUrl(text, rpcUrl));
 const networkPassphrase = resolvePassphrase(
 	values.passphrase ?? process.env.NETWORK_PASSPHRASE,
 );
