@@ -18,13 +18,14 @@ const SPENDER = process.env.SPENDER_ADDRESS;
 //
 // Note the CLI itself would refuse this address first (missing → exit 2).
 // This test bypasses the CLI to prove the suite reports honestly against an
-// address with nothing behind it: the reads trap and FAIL with their
-// diagnostics preserved, while the writes never reach the address at all —
-// no signer is configured, so they report about the run, not the contract.
+// address with nothing behind it: the reads trap and report UNVERIFIABLE
+// (nothing ran, so no fact is attributable to a contract), while the writes
+// never reach the address at all — no signer is configured, so they report
+// about the run, not the contract.
 const EMPTY_CONTRACT = Address.contract(new Uint8Array(32)).toString();
 
 describe.skipIf(!(OWNER && SPENDER))("SEP-41 suite against nothing", () => {
-	it("reads FAIL with diagnostics; writes report no signing authority", async () => {
+	it("reads are UNVERIFIABLE; writes report no signing authority", async () => {
 		if (!OWNER || !SPENDER) {
 			throw new Error("unreachable: env guard skipped this suite");
 		}
@@ -59,8 +60,9 @@ describe.skipIf(!(OWNER && SPENDER))("SEP-41 suite against nothing", () => {
 		// the suite grows, and these tests only run with env configured.
 		const byId = (id: string) => results.find((r) => r.id === id);
 
-		// Nothing is deployed here, so every read traps — and a trap with no
-		// standing explanation is the contract's own behaviour.
+		// Nothing is deployed, so the reads establish nothing about a
+		// contract: FAIL would need a fact attributable to it. They report
+		// UNVERIFIABLE, with whatever diagnostic the read could keep.
 		for (const id of [
 			"sep41-decimals",
 			"sep41-balance",
@@ -69,8 +71,9 @@ describe.skipIf(!(OWNER && SPENDER))("SEP-41 suite against nothing", () => {
 			"sep41-symbol",
 		]) {
 			const result = byId(id);
-			expect(result?.status, `${id} → ${result?.actual}`).toBe("FAIL");
+			expect(result?.status, `${id} → ${result?.actual}`).toBe("UNVERIFIABLE");
 			expect(result?.evidence.error).toBeDefined();
+			expect(result?.evidence.error).not.toBe("");
 		}
 
 		// The writes never reach the address: no signer is configured, so
