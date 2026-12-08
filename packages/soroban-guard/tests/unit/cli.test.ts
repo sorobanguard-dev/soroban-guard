@@ -1,4 +1,4 @@
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { Keypair, Networks } from "@stellar/stellar-sdk";
 import { describe, expect, it } from "vitest";
@@ -30,6 +30,40 @@ function run(
 	return { code: result.status, out: result.stdout, err: result.stderr };
 }
 
+/**
+ * Run the CLI with a reader that stops draining stdout for a moment.
+ *
+ * A pipe holds only so much, so a writer that exits without waiting is cut
+ * at the buffer boundary. Pausing the read end makes that boundary arrive
+ * while the child is still writing, which is the failure the drain has to
+ * survive.
+ */
+function runWithPausedStdout(
+	args: string[],
+	pauseMs: number,
+): Promise<{ code: number | null; out: string; err: string }> {
+	return new Promise((resolve, reject) => {
+		const child = spawn(process.execPath, [CLI, ...args], {
+			env: { PATH: process.env.PATH ?? "" },
+			stdio: ["ignore", "pipe", "pipe"],
+		});
+		let out = "";
+		let err = "";
+		child.stdout.setEncoding("utf8");
+		child.stderr.setEncoding("utf8");
+		child.stdout.on("data", (chunk: string) => {
+			out += chunk;
+		});
+		child.stderr.on("data", (chunk: string) => {
+			err += chunk;
+		});
+		child.stdout.pause();
+		setTimeout(() => child.stdout.resume(), pauseMs);
+		child.on("error", reject);
+		child.on("close", (code) => resolve({ code, out, err }));
+	});
+}
+
 describe("cli progress", () => {
 	// Exercise the real CLI, runner and renderer without a network or keys.
 	const source = `
@@ -41,6 +75,10 @@ describe("cli progress", () => {
 			result: { retval: tx.operations[0].func.invokeContract.functionName.toString() === "decimals" ? xdr.ScVal.scvU32(7) : xdr.ScVal.scvVoid() },
 		});
 		if (process.env.TEST_TTY) Object.defineProperty(process.stderr, "isTTY", { value: true });
+		if (process.env.TEST_STDOUT_TTY) {
+			Object.defineProperty(process.stdout, "isTTY", { value: true });
+			Object.defineProperty(process.stdout, "columns", { value: 100 });
+		}
 	`;
 	const preload = `data:text/javascript;base64,${Buffer.from(source).toString("base64")}`;
 	const args = [CONTRACT, "--format", "json"];
@@ -113,6 +151,41 @@ describe("cli progress", () => {
 		expect(err).toMatch(/\[ 1\/16\] decimals +\(\d+\.\d+s\) {2}PASS\n/);
 		expect(err).not.toContain("\u001B[32m");
 	});
+
+	// stdout is what selects the pretty renderer; NO_COLOR only drops the
+	// escape bytes, so the layout under test is the real terminal one.
+	it("renders the compact report by default on a terminal stdout", () => {
+		const { code, out } = run(
+			[CONTRACT],
+			{ TEST_STDOUT_TTY: "1", NO_COLOR: "" },
+			preload,
+		);
+		expect(code).toBe(1);
+		expect(out).toContain("SEP-41 Conformance");
+		expect(out).toContain("Nonconformant");
+		expect(out).toContain("Findings");
+		expect(out).toContain("Use --details for every check.");
+		// Compact: the per-layer listing stays behind --details.
+		expect(out).not.toMatch(/interface \(/);
+	});
+
+	it("shows every check with --details on a terminal stdout", () => {
+		const { out } = run(
+			[CONTRACT, "--details"],
+			{ TEST_STDOUT_TTY: "1", NO_COLOR: "" },
+			preload,
+		);
+		expect(out).toMatch(/interface \(\d+\/\d+\)/);
+		expect(out).toMatch(/behavior \(\d+\/\d+\)/);
+		expect(out).not.toContain("Use --details for every check.");
+	});
+
+	it("says once that --details is ignored by a non-text format", () => {
+		const { out, err } = run([...args, "--details"], {}, preload);
+		expect(JSON.parse(out).summary.total).toBe(16);
+		expect(err.match(/--details/g)).toHaveLength(1);
+		expect(err).toContain("ignored with --format json");
+	});
 });
 
 describe("cli arguments", () => {
@@ -132,6 +205,49 @@ describe("cli arguments", () => {
 		const { code, out } = run(["--help"]);
 		expect(code).toBe(0);
 		expect(out).toMatch(/^usage: soroban-guard <contract-id>/);
+		// The tail proves the piped write drained instead of exiting early.
+		expect(out.trimEnd()).toMatch(
+			/Exit codes: 0 conformant, 1 finding, 2 no verdict reached\.$/,
+		);
+	});
+
+	it("prints a machine-readable error for --format json", () => {
+		const { code, out, err } = run([
+			CONTRACT,
+			"--format",
+			"json",
+			"--rpc-url",
+			"not a url",
+		]);
+		expect(code).toBe(2);
+		expect(err).toBe("");
+		expect(JSON.parse(out)).toEqual({
+			schema: "soroban-guard/error@1",
+			error:
+				"invalid RPC URL: expected an absolute URL, for example https://soroban-testnet.stellar.org",
+			exitCode: 2,
+		});
+		expect(out).not.toContain("not a url");
+	});
+
+	it("prints a JSON error for an invalid contract ID and a bad secret", () => {
+		const contract = run(["not-a-contract", "--format", "json"]);
+		expect(contract.code).toBe(2);
+		expect(JSON.parse(contract.out)).toEqual({
+			schema: "soroban-guard/error@1",
+			error:
+				"invalid contract ID: expected a 56-character contract address starting with C",
+			exitCode: 2,
+		});
+		const secret = run([CONTRACT, "--format", "json"], {
+			OWNER_SECRET: "S-not-a-key",
+		});
+		expect(secret.code).toBe(2);
+		expect(JSON.parse(secret.out)).toEqual({
+			schema: "soroban-guard/error@1",
+			error: "invalid OWNER_SECRET: not a valid S... secret key",
+			exitCode: 2,
+		});
 	});
 
 	it("exits 2 with usage when no contract is given", () => {
@@ -149,6 +265,36 @@ describe("cli arguments", () => {
 		expect(run(["--help", CONTRACT]).code).toBe(2);
 	});
 
+	// Every usage error honours the requested format, including the ones
+	// raised before a contract ID is known and the parseArgs failure.
+	it.each([
+		["missing contract ID", ["--format", "json"]],
+		["extra positional", [CONTRACT, "extra", "--format", "json"]],
+		["unknown flag", [CONTRACT, "--colour", "--format", "json"]],
+		["--help with a positional", ["--help", CONTRACT, "--format", "json"]],
+	] as const)(
+		"emits error@1 for a usage error with --format json (%s)",
+		(_case, args) => {
+			const { code, out, err } = run([...args]);
+			expect(code).toBe(2);
+			expect(err).toBe("");
+			expect(JSON.parse(out)).toMatchObject({
+				schema: "soroban-guard/error@1",
+				exitCode: 2,
+			});
+		},
+	);
+
+	// Requests, not errors: help and version keep printing their text.
+	it("keeps --help and --version out of the error path with --format json", () => {
+		const help = run(["--help", "--format", "json"]);
+		expect(help.code).toBe(0);
+		expect(help.out).toMatch(/^usage: soroban-guard/);
+		const version = run(["--version", "--format", "json"]);
+		expect(version.code).toBe(0);
+		expect(version.out.trim()).toMatch(/^\d+\.\d+\.\d+$/);
+	});
+
 	it("exits 2 for an unknown flag", () => {
 		const { code, err } = run([CONTRACT, "--colour"]);
 		expect(code).toBe(2);
@@ -157,24 +303,84 @@ describe("cli arguments", () => {
 
 	// Strkey carries a checksum: C and 55 As has the right shape and is
 	// still not a contract id.
-	it("rejects an invalid contract id before writing a JSON report", () => {
+	it("rejects an invalid contract id with one JSON error, not a report", () => {
 		const { code, err, out } = run([`C${"A".repeat(55)}`, "--format", "json"]);
 		expect(code).toBe(2);
-		expect(out).toBe("");
-		expect(err).toMatch(/invalid contract ID/);
+		expect(err).toBe("");
+		expect(JSON.parse(out)).toMatchObject({
+			schema: "soroban-guard/error@1",
+			exitCode: 2,
+		});
+		expect(JSON.parse(out).error).toMatch(/invalid contract ID/);
 	});
 
 	it("rejects an unknown --format, naming the valid ones", () => {
-		const { code, err } = run([CONTRACT, "--format", "xml"]);
+		const { code, err, out } = run([CONTRACT, "--format", "xml"]);
 		expect(code).toBe(2);
-		expect(err).toMatch(/invalid --format: xml \(expected text, md, json\)/);
+		// No valid format was selected, so the error stays plain text.
+		expect(out).toBe("");
+		expect(err).toMatch(/invalid --format \(expected text, md, json\)/);
 	});
+
+	// A secret pasted into the wrong slot must not reach scrollback or CI
+	// logs, in either output mode.
+	it.each(["json", "text"] as const)(
+		"never echoes a secret pasted into an argument (%s)",
+		(mode) => {
+			const secret = Keypair.random().secret();
+			const format = mode === "json" ? ["--format", "json"] : [];
+			const runs = [
+				run([secret, ...format]),
+				run([CONTRACT, "--format", secret]),
+				run([CONTRACT, ...format], { OWNER_ADDRESS: secret }),
+			];
+			for (const { out, err } of runs) {
+				expect(out).not.toContain(secret);
+				expect(err).not.toContain(secret);
+			}
+		},
+	);
 
 	it("rejects an RPC URL that does not parse", () => {
 		const { code, err } = run([CONTRACT, "--rpc-url", "not a url"]);
 		expect(code).toBe(2);
 		expect(err).toMatch(/invalid RPC URL/);
 	});
+
+	// An RPC URL can carry a key in its userinfo, path or query. Neither
+	// output stream may repeat it, in either format.
+	it.each(["json", "text"] as const)(
+		"does not echo a credential from an invalid RPC URL (%s)",
+		(format) => {
+			const password = "hunter2-super-secret";
+			const { code, out, err } = run([
+				CONTRACT,
+				"--format",
+				format,
+				"--rpc-url",
+				`https://user:${password}@bad url`,
+			]);
+			expect(code).toBe(2);
+			expect(out).not.toContain(password);
+			expect(err).not.toContain(password);
+		},
+	);
+
+	// The write is synchronous, so even a paused reader gets the whole
+	// document rather than a write cut at the pipe buffer. Argument errors
+	// no longer echo their input, so the document stays bounded.
+	it("writes the JSON error fully with stdout paused", async () => {
+		const { code, out, err } = await runWithPausedStdout(
+			[CONTRACT, "--format", "json", "--rpc-url", "not a url"],
+			100,
+		);
+		expect(code).toBe(2);
+		expect(err).toBe("");
+		expect(JSON.parse(out)).toMatchObject({
+			schema: "soroban-guard/error@1",
+			exitCode: 2,
+		});
+	}, 15_000);
 
 	// A blank passphrase must not fall back to testnet: that would switch
 	// networks silently.
@@ -189,17 +395,53 @@ describe("cli environment", () => {
 	it("uses SOROBAN_RPC_URL when no flag is given", () => {
 		const { code, err } = run([CONTRACT], { SOROBAN_RPC_URL: "not a url" });
 		expect(code).toBe(2);
-		expect(err).toMatch(/invalid RPC URL: not a url/);
+		expect(err).toMatch(/invalid RPC URL/);
+		expect(err).not.toContain("not a url");
 	});
 
-	// The flag wins: the error names the flag's value, not the env's.
+	// The flag wins: a valid env URL would otherwise let the run proceed.
 	it("prefers --rpc-url over SOROBAN_RPC_URL", () => {
 		const { code, err } = run([CONTRACT, "--rpc-url", "flag value"], {
 			SOROBAN_RPC_URL: "https://soroban-testnet.stellar.org",
 		});
 		expect(code).toBe(2);
-		expect(err).toMatch(/invalid RPC URL: flag value/);
+		expect(err).toMatch(/invalid RPC URL/);
+		expect(err).not.toContain("flag value");
 	});
+});
+
+describe("RPC URL credentials", () => {
+	const cases = [
+		{ scheme: "https", extra: [] as string[] },
+		{ scheme: "http", extra: ["--allow-http"] },
+	];
+	for (const { scheme, extra } of cases) {
+		const url = `${scheme}://user:hunter2@rpc.example.com`;
+		it(`keeps a ${scheme} password out of the JSON error`, () => {
+			const { code, out, err } = run([
+				CONTRACT,
+				"--format",
+				"json",
+				"--rpc-url",
+				url,
+				...extra,
+			]);
+			expect(code).toBe(2);
+			expect(err).toBe("");
+			expect(out).not.toContain("hunter2");
+			expect(JSON.parse(out)).toMatchObject({
+				schema: "soroban-guard/error@1",
+				exitCode: 2,
+			});
+		});
+		it(`keeps a ${scheme} password out of the text error`, () => {
+			const { code, out, err } = run([CONTRACT, "--rpc-url", url, ...extra]);
+			expect(code).toBe(2);
+			expect(out).toBe("");
+			expect(err).toContain("credentials in the URL are not supported");
+			expect(err).not.toContain("hunter2");
+		});
+	}
 });
 
 describe.each(["OWNER", "SPENDER"])("cli %s keys", (role) => {
@@ -211,10 +453,11 @@ describe.each(["OWNER", "SPENDER"])("cli %s keys", (role) => {
 		expect(err).not.toContain(secret);
 	});
 
-	it("rejects an invalid address", () => {
+	it("rejects an invalid address without echoing it", () => {
 		const { code, err } = run([CONTRACT], { [`${role}_ADDRESS`]: "GBAD" });
 		expect(code).toBe(2);
-		expect(err).toMatch(new RegExp(`invalid ${role}_ADDRESS: GBAD`));
+		expect(err).toMatch(new RegExp(`invalid ${role}_ADDRESS: expected`));
+		expect(err).not.toContain("GBAD");
 	});
 
 	// Reading one account and signing as another would FAIL the contract

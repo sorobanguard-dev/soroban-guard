@@ -1,4 +1,5 @@
-import { padVisible, style, terminalText } from "./ansi.ts";
+import { displayWidth, padVisible, style, terminalText } from "./ansi.ts";
+import { evidenceLines } from "./report.ts";
 import { reportOverview } from "./report-overview.ts";
 import {
 	type CheckResult,
@@ -25,23 +26,25 @@ export interface PrettyInput {
 /**
  * Cut a long token into chunks no wider than `room`.
  *
- * Width is UTF-16 units — the same measure `visibleWidth` and the packing
- * below use — while iteration is by code point, so the cut can never land
- * between an emoji's surrogate halves. Counting points but measuring units
- * would let a chunk of `room` emoji run double-wide past the margin.
+ * Width is display columns — the same measure `visibleWidth` and the
+ * packing below use — while iteration is by code point, so the cut can
+ * never land between an emoji's surrogate halves. Counting points but
+ * measuring units would let a chunk of `room` emoji or CJK run double-wide
+ * past the margin.
  */
 function chunkByWidth(word: string, room: number): string[] {
 	const chunks: string[] = [];
 	let chunk = "";
 	let width = 0;
 	for (const point of word) {
-		if (width + point.length > room && chunk !== "") {
+		const pointWidth = displayWidth(point);
+		if (width + pointWidth > room && chunk !== "") {
 			chunks.push(chunk);
 			chunk = "";
 			width = 0;
 		}
 		chunk += point;
-		width += point.length;
+		width += pointWidth;
 	}
 	// The loop only pushes a finished chunk, so the tail is still local —
 	// without this a 64-char hash would render truncated, silently.
@@ -72,16 +75,21 @@ function wrap(text: string, width: number, indent: number): readonly string[] {
 		.trim()
 		.split(/\s+/)
 		.flatMap((word) =>
-			word.length <= room ? [word] : chunkByWidth(word, room),
+			displayWidth(word) <= room ? [word] : chunkByWidth(word, room),
 		);
+	let currentWidth = 0;
 	for (const word of words) {
+		const wordWidth = displayWidth(word);
 		if (current === "") {
 			current = word;
-		} else if (current.length + 1 + word.length <= room) {
+			currentWidth = wordWidth;
+		} else if (currentWidth + 1 + wordWidth <= room) {
 			current += ` ${word}`;
+			currentWidth += 1 + wordWidth;
 		} else {
 			lines.push(current);
 			current = word;
+			currentWidth = wordWidth;
 		}
 	}
 	if (current !== "") {
@@ -185,6 +193,15 @@ export function renderPretty(input: PrettyInput): string {
 			if (result.status !== "PASS") {
 				if (showExpected) {
 					appendDetail(`expected: ${result.expected}`, indent);
+				}
+				// A settled write that failed, or one skipped because an earlier
+				// transaction may still apply, is only chaseable by its hash and
+				// ledger. The error is printed below instead: it is the one part
+				// that needs clipping in compact mode.
+				for (const line of evidenceLines(result.evidence, {
+					includeError: false,
+				})) {
+					appendDetail(line, indent);
 				}
 				// The cause of a SKIPPED row lives only here: its `actual` is the
 				// runner's generic "check did not complete".

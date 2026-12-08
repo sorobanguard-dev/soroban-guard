@@ -30,6 +30,17 @@ export interface JsonReportInput {
 }
 
 /**
+ * JSON has no bigint, and `JSON.stringify` throws on one rather than
+ * degrading. Evidence already carries chain quantities (balances, decoded
+ * event values) that can exceed Number's safe range, so a future field must
+ * not take the whole report down. A decimal string matches how the
+ * before/after maps are written, and loses no digits.
+ */
+function bigintToDecimalString(_key: string, value: unknown): unknown {
+	return typeof value === "bigint" ? value.toString() : value;
+}
+
+/**
  * Render the run as a JSON string.
  *
  * The exit code is included rather than left for the caller to re-derive:
@@ -59,7 +70,7 @@ export function renderJsonReport(input: JsonReportInput): string {
 			},
 			results: input.results,
 		},
-		null,
+		bigintToDecimalString,
 		2,
 	);
 }

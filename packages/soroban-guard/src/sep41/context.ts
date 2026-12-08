@@ -45,8 +45,10 @@ export interface Party {
  * spends nothing. `owner` is funded on demand but never given a trustline:
  * a supplied owner needs a pre-existing TEST trustline for balance reads,
  * while a generated probe without one reports UNVERIFIABLE, never FAIL.
- * `spender` is never funded — simulation argument only. Roles, not
- * identities — which account plays each role is decided by the caller.
+ * `spender` is funded only when this run holds its key, because the checks
+ * that submit as the spender are sourced from its account; an address-only
+ * spender is never funded, since reads and simulation need nothing. Roles,
+ * not identities — which account plays each role is decided by the caller.
  *
  * `specFunctions` is the contract's declared function list when determinable
  * (WASM tokens), fetched once per run. `null` means undeterminable (SAC has
