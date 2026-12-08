@@ -51,6 +51,7 @@ describe("renderReport", () => {
 				"  ✓ sep41-decimals  returned 7",
 				"  ✗ sep41-balance  call trapped",
 				"    expected: non-negative balance for the holder",
+				"    ledger: 100",
 				"    error: host invocation trapped",
 				"  ○ sep41-allowance  check did not complete",
 				"    expected: stub allowance",

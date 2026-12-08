@@ -12,6 +12,7 @@ import { terminalText } from "./ansi.ts";
 import {
 	type CheckResult,
 	type CheckStatus,
+	type Evidence,
 	LAYER_ORDER,
 	STATUS_GLYPH,
 } from "./types.ts";
@@ -23,9 +24,43 @@ export interface ReportInput {
 }
 
 /**
+ * Evidence a reader needs to chase a non-PASS row: the transaction it
+ * settled as, the ledger it landed in, and the same receipt for a second,
+ * confirming write. The error is opt-out because the pretty renderer
+ * prints it itself, clipped and wrapped; the text renderer takes it here.
+ * Order matches the markdown report (tx, ledger, confirmation, error).
+ */
+export function evidenceLines(
+	evidence: Evidence,
+	{ includeError = true }: { readonly includeError?: boolean } = {},
+): readonly string[] {
+	const lines: string[] = [];
+	if (evidence.txHash !== undefined && evidence.txHash !== "") {
+		lines.push(`tx: ${evidence.txHash}`);
+	}
+	if (evidence.ledger !== undefined) {
+		lines.push(`ledger: ${evidence.ledger}`);
+	}
+	if (evidence.confirmTxHash !== undefined && evidence.confirmTxHash !== "") {
+		lines.push(`confirm tx: ${evidence.confirmTxHash}`);
+	}
+	if (evidence.confirmLedger !== undefined) {
+		lines.push(`confirm ledger: ${evidence.confirmLedger}`);
+	}
+	if (evidence.confirmAfter !== undefined) {
+		lines.push(`confirm after: ${JSON.stringify(evidence.confirmAfter)}`);
+	}
+	if (includeError && evidence.error !== undefined) {
+		lines.push(`error: ${evidence.error}`);
+	}
+	return lines;
+}
+
+/**
  * Render a terminal report. Pure function — takes results, returns text,
- * prints nothing. Non-passing checks print their expectation and diagnostic
- * on indented follow-ups. The CHECKS.md emitter shares this shape.
+ * prints nothing. Non-passing checks print their expectation, evidence and
+ * diagnostic on indented follow-ups. The CHECKS.md emitter shares this
+ * shape.
  */
 export function renderReport(input: ReportInput): string {
 	const lines = [`${input.standard} Conformance — ${input.contractId}`, ""];
@@ -35,8 +70,8 @@ export function renderReport(input: ReportInput): string {
 		);
 		if (result.status !== "PASS") {
 			lines.push(`    expected: ${terminalText(result.expected)}`);
-			if (result.evidence.error !== undefined) {
-				lines.push(`    error: ${terminalText(result.evidence.error)}`);
+			for (const line of evidenceLines(result.evidence)) {
+				lines.push(`    ${terminalText(line)}`);
 			}
 		}
 	}
@@ -122,4 +157,33 @@ export function publicRpcUrl(raw: string): string {
 		return url.origin;
 	}
 	return `${url.origin}/…`;
+}
+
+/**
+ * Remove an RPC URL from text that is about to be printed.
+ *
+ * The SDK quotes the endpoint it could not use, and an endpoint can carry a
+ * key in its userinfo, path or query. The raw string and its normalized
+ * forms are replaced with the same redacted form the report uses, longest
+ * first so a full href is not left half-replaced.
+ */
+export function redactRpcUrl(text: string, raw: string): string {
+	const safe = publicRpcUrl(raw);
+	const forms = new Set([raw]);
+	try {
+		const url = new URL(raw);
+		forms.add(url.href);
+		forms.add(`${url.origin}${url.pathname}${url.search}${url.hash}`);
+	} catch {
+		// An unparseable value has no normalized form; the raw string is all
+		// there is to remove.
+	}
+	let out = text;
+	for (const form of [...forms].sort((a, b) => b.length - a.length)) {
+		if (form === "" || form === safe) {
+			continue;
+		}
+		out = out.split(form).join(safe);
+	}
+	return out;
 }

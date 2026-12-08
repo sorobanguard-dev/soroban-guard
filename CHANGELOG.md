@@ -22,6 +22,20 @@ log, not here.
 - `approve` confirms with a second approval from any starting allowance, and
   keeps the first approval's receipt alongside the confirmation's on every
   outcome (`confirmTxHash`, `confirmLedger`, `confirmAfter`).
+- The interactive CLI prints whether the run is signed or read-only before
+  the checks start, and `--help` documents every option, environment
+  variable and exit code.
+- Text and compact reports print the transaction hash and ledger for
+  non-passing rows, and the confirming transaction, ledger and resulting
+  state when a check sent a second write, so a failed or in-flight write
+  can be traced without switching to JSON.
+- With `--format json`, an error is one JSON object on stdout
+  (`{ schema: "soroban-guard/error@1", error, exitCode }`) instead of prose
+  or an empty report. Usage errors such as an unknown flag or a missing
+  contract ID are included; `--help` and `--version` are requests, not
+  errors. Check `schema` before reading the document as a report.
+- Terminal layout measures display width, so CJK text and emoji sequences
+  no longer overflow the line.
 
 ### Fixed
 
@@ -29,6 +43,10 @@ log, not here.
   whose `i64::MAX` balance cannot show the burn left it untouched.
 - Markdown reports count passing checks against every row instead of
   claiming all checks held.
+- An invalid RPC URL is reported without repeating the value, so
+  credentials embedded in it cannot reach stdout, stderr or logs.
+- Long error messages are written completely before the process exits,
+  instead of being cut at the pipe buffer.
 
 ## [0.5.2] — 2026-12-01
 

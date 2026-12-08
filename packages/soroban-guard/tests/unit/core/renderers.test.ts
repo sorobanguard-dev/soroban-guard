@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
+	displayWidth,
 	padVisible,
 	style,
 	supportsColor,
@@ -11,6 +12,7 @@ import { renderPretty } from "../../../src/core/pretty.ts";
 import {
 	exitCodeFor,
 	publicRpcUrl,
+	redactRpcUrl,
 	renderReport,
 } from "../../../src/core/report.ts";
 import { reportOverview } from "../../../src/core/report-overview.ts";
@@ -80,6 +82,36 @@ describe("ansi", () => {
 
 	it("leaves an already-wide string alone rather than truncating", () => {
 		expect(padVisible("abcdef", 3)).toBe("abcdef");
+	});
+
+	// UTF-16 length is not columns: a CJK character is one unit but two
+	// cells, a combining mark is one unit but no cell.
+	it("measures display columns, not code units", () => {
+		expect(displayWidth("abc")).toBe(3);
+		expect(displayWidth("界")).toBe(2);
+		expect(displayWidth("日本語")).toBe(6);
+		expect(displayWidth("e\u0301")).toBe(1);
+		expect(displayWidth("a\u0300\u0301b")).toBe(2);
+		// One code point (a surrogate pair), two columns.
+		expect(displayWidth("😀")).toBe(2);
+		// visibleWidth measures the same, after stripping SGR escapes.
+		expect(visibleWidth("a界")).toBe(3);
+		expect(visibleWidth(style("日本語", "red", true))).toBe(6);
+		expect(padVisible("界", 3)).toBe("界 ");
+	});
+
+	// Emoji presentation is not one rule: a text-default base widens when
+	// followed by U+FE0F, some symbols are wide on their own, and a joined
+	// sequence draws as one glyph.
+	it("measures emoji sequences as one glyph", () => {
+		expect(displayWidth("❤️")).toBe(2);
+		expect(displayWidth("⚽")).toBe(2);
+		expect(displayWidth("👨‍👩‍👧")).toBe(2);
+		expect(displayWidth("👍🏽")).toBe(2);
+		expect(displayWidth("🇺🇸")).toBe(2);
+		// The status glyphs are one cell each, or every row misaligns.
+		expect(displayWidth("✓")).toBe(1);
+		expect(displayWidth("✗")).toBe(1);
 	});
 
 	// A redirected report must stay greppable, so colour is opt-in on
@@ -202,6 +234,23 @@ describe("renderJsonReport", () => {
 			const parsed = JSON.parse(renderJsonReport(common(results)));
 			expect(parsed.exitCode).toBe(exitCodeFor(results));
 		}
+	});
+
+	// JSON.stringify throws on a bigint, which would lose the whole report
+	// rather than one field. Decoded event values are the likeliest source.
+	it("serializes a bigint in evidence as a decimal string", () => {
+		const parsed = JSON.parse(
+			renderJsonReport(
+				common([
+					result("PASS", {
+						evidence: {
+							events: [{ topics: [], data: 9007199254740993n }],
+						},
+					}),
+				]),
+			),
+		);
+		expect(parsed.results[0].evidence.events[0].data).toBe("9007199254740993");
 	});
 });
 
@@ -475,8 +524,8 @@ describe("renderPretty", () => {
 
 	// Without Unicode-aware splitting, a chunk boundary can land between
 	// an emoji's surrogate halves and corrupt the diagnostic on display.
-	// Width is UTF-16 units throughout, so sixty emoji (120 units) must
-	// wrap even though they are sixty code points.
+	// Width is display columns throughout, and an emoji is two, so sixty
+	// emoji (120 columns) must wrap even though they are sixty code points.
 	it("never splits a surrogate pair across lines", () => {
 		const out = pretty([
 			result("UNVERIFIABLE", { actual: `diagnostic: ${"😀".repeat(60)}` }),
@@ -490,6 +539,16 @@ describe("renderPretty", () => {
 		for (const line of out.split("\n")) {
 			expect(visibleWidth(line)).toBeLessThanOrEqual(100);
 		}
+	});
+
+	// A wide character is one code point but two cells; counting points let a
+	// chunk of CJK run to double the margin.
+	it("wraps CJK by display width, keeping every character", () => {
+		const out = pretty([result("UNVERIFIABLE", { actual: "界".repeat(80) })]);
+		for (const line of out.split("\n")) {
+			expect(visibleWidth(line)).toBeLessThanOrEqual(100);
+		}
+		expect((out.match(/界/gu) ?? []).length).toBe(80);
 	});
 
 	it("wraps long prose inside the given width", () => {
@@ -713,6 +772,84 @@ describe("renderPretty", () => {
 	});
 });
 
+describe("terminal evidence", () => {
+	const txHash = "ab".repeat(32);
+	const settled = result("FAIL", {
+		id: "sep41-transfer",
+		evidence: {
+			txHash,
+			ledger: 123456,
+			error: "HostError: Error(Contract, #4)",
+		},
+	});
+	const compact = (results: readonly CheckResult[], highlightIds: string[]) =>
+		renderPretty({
+			...common(results),
+			color: false,
+			width: 100,
+			compact: { label: (id) => id, highlightIds },
+		});
+
+	it("prints tx, ledger and error for a non-PASS row in the text report", () => {
+		const out = renderReport(common([settled]));
+		expect(out).toContain(`tx: ${txHash}`);
+		expect(out).toContain("ledger: 123456");
+		expect(out).toContain("error: HostError: Error(Contract, #4)");
+	});
+
+	it("prints the same evidence in the compact report", () => {
+		const out = compact([settled], []);
+		expect(out).toContain(`tx: ${txHash}`);
+		expect(out).toContain("ledger: 123456");
+		expect(out).toContain("error: HostError: Error(Contract, #4)");
+	});
+
+	// The confirming approval is a second transaction: without its receipt
+	// a reader can only see the first one in a text or compact report.
+	it("prints the confirmation receipt for a non-PASS row", () => {
+		const confirmTxHash = "cd".repeat(32);
+		const confirmed = result("FAIL", {
+			evidence: {
+				txHash,
+				ledger: 123456,
+				confirmTxHash,
+				confirmLedger: 123460,
+				confirmAfter: { allowance: "3" },
+				error: "HostError: Error(Contract, #4)",
+			},
+		});
+		for (const out of [
+			renderReport(common([confirmed])),
+			compact([confirmed], []),
+		]) {
+			expect(out).toContain(`confirm tx: ${confirmTxHash}`);
+			expect(out).toContain("confirm ledger: 123460");
+			expect(out).toContain('confirm after: {"allowance":"3"}');
+		}
+	});
+
+	// A write stopped because an earlier transaction may still apply has no
+	// error, only the hash a reader must look up.
+	it("prints a skipped write's hash even without an error", () => {
+		const skipped = result("SKIPPED", {
+			actual: "stopped submitting writes",
+			evidence: { txHash },
+		});
+		expect(renderReport(common([skipped]))).toContain(`tx: ${txHash}`);
+		expect(compact([skipped], [])).toContain(`tx: ${txHash}`);
+	});
+
+	it("keeps a PASS row's evidence out of both reports", () => {
+		const passed = result("PASS", { evidence: { txHash, ledger: 7 } });
+		expect(renderReport(common([passed]))).not.toContain("tx:");
+		// Shown as a highlight, so the row itself is present.
+		const out = compact([passed], ["sep41-transfer"]);
+		expect(out).toContain("Evidence");
+		expect(out).not.toContain("tx:");
+		expect(out).not.toContain("ledger:");
+	});
+});
+
 describe("reportOverview", () => {
 	it("explains when only the interface checks reached a verdict", () => {
 		const results = [
@@ -787,5 +924,23 @@ describe("publicRpcUrl", () => {
 
 	it("names an unparseable value instead of echoing it", () => {
 		expect(publicRpcUrl("not a url")).toBe("<unparseable>");
+	});
+});
+
+describe("redactRpcUrl", () => {
+	it("removes the endpoint, raw and normalized, from quoted errors", () => {
+		const raw = "https://user:hunter2@rpc.example.com";
+		const text = `Request cannot be constructed from a URL that includes credentials: ${raw}/`;
+		const redacted = redactRpcUrl(text, raw);
+		expect(redacted).not.toContain("hunter2");
+		expect(redacted).toContain("https://rpc.example.com/…");
+	});
+
+	it("removes a key carried in the path or query", () => {
+		const raw = "https://rpc.example.com/v1/SECRET?api=KEY";
+		const redacted = redactRpcUrl(`failed at ${raw} while sending`, raw);
+		expect(redacted).not.toContain("SECRET");
+		expect(redacted).not.toContain("KEY");
+		expect(redacted).toContain("https://rpc.example.com/…");
 	});
 });
