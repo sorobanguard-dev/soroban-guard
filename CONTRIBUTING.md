@@ -125,14 +125,16 @@ the CLI starts, the log identifies the step that failed.
    **signed testnet** workflow three times on the same release commit.
 4. Tag that same commit `vX.Y.Z` and push the tag. The workflow checks that
    the tag matches the version and points to a commit on `main`, then runs
-   packaging again. The publish job downloads that run's tested tarball
-   and checks its integrity before uploading to npm. It checks npm's
+   packaging again. The publish job runs in the protected `npm`
+   environment, so it waits until the maintainer approves the deployment
+   in the Actions run. It then downloads that run's tested tarball and
+   checks its integrity before uploading to npm. It checks npm's
    integrity value before publishing the GitHub release. A draft on the
    tag supplies the release notes. Otherwise GitHub generates them.
 
 Configure [npm trusted publishing](https://docs.npmjs.com/trusted-publishers/)
 for `sorobanguard-dev/soroban-guard` with the workflow filename
-`release.yml` and permission to run `npm publish`. The publish job checks
+`release.yml`, the environment `npm`, and permission to run `npm publish`. The publish job checks
 that npm is at least 11.5.1 before uploading a new version.
 
 If publishing or registry verification fails, rerun the failed job to reuse
