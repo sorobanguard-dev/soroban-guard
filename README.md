@@ -151,9 +151,9 @@ rather than depending on `approve` having run first, so each check can be
 run alone:
 
 ```sh
-OWNER_SECRET=$(stellar keys secret owner) \
-SPENDER_SECRET=$(stellar keys secret spender) \
-  npx soroban-guard <contract-id> \
+owner=$(stellar keys secret owner) &&
+spender=$(stellar keys secret spender) &&
+OWNER_SECRET=$owner SPENDER_SECRET=$spender npx soroban-guard <contract-id> \
   --rpc-url https://soroban-testnet.stellar.org \
   --passphrase 'Test SDF Network ; September 2015'
 ```
