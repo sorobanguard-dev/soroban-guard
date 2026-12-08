@@ -10,7 +10,7 @@ import { defineConfig } from "astro/config";
  *
  * What that buys is the point of choosing Astro at all. The marketing page
  * is pre-rendered HTML that a crawler reads without running anything, and
- * the 674 kB Stellar SDK loads only when someone actually engages the
+ * the 720 kB Stellar SDK loads only when someone actually engages the
  * checker island. A framework that hydrated the whole page would put that
  * bundle in front of the first paint.
  */

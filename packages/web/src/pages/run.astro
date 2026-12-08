@@ -2,6 +2,7 @@
 import Checker from "../components/Checker.astro";
 import Masthead from "../components/Masthead.astro";
 import SiteFooter from "../components/SiteFooter.astro";
+import { NPM_URL } from "../data/links.ts";
 import Base from "../layouts/Base.astro";
 
 const title = "Run SEP-41 checks in your browser — soroban-guard";
@@ -12,7 +13,7 @@ const description =
 <Base title={title} description={description}>
 	<Masthead page="run" />
 
-	<main>
+	<main id="main" tabindex="-1">
 		<header class="opening">
 			<div>
 				<p class="network">Stellar Testnet</p>
@@ -30,7 +31,8 @@ const description =
 		<Checker />
 
 		<p class="fallback">
-			Prefer the terminal? <a href="/#how">Run the same checks with the CLI</a>.
+			Prefer the terminal? <a href={NPM_URL}>Install the CLI</a> or{" "}
+			<a href="/#how">run the same checks</a>.
 		</p>
 	</main>
 

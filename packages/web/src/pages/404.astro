@@ -17,7 +17,7 @@ import Base from "../layouts/Base.astro";
 >
 	<Masthead />
 
-	<main>
+	<main id="main" tabindex="-1">
 		<section class="lost">
 			<p class="code">404</p>
 			<h1>No page at this address</h1>
@@ -36,8 +36,9 @@ import Base from "../layouts/Base.astro";
 			</div>
 		</section>
 
-		<SiteFooter />
 	</main>
+
+	<SiteFooter />
 </Base>
 
 <style>

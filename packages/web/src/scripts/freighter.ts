@@ -26,6 +26,21 @@ import {
 	signAuthEntry,
 	signTransaction,
 } from "@stellar/freighter-api";
+import { WALLET_URL } from "../data/links.ts";
+
+/**
+ * Said when the extension is not installed, whether the page notices on
+ * load or Connect does. Both render it with `WALLET_LINK`, so the way to
+ * get the wallet is in the same place either way.
+ */
+export const WALLET_MISSING =
+	"Varial (formerly Freighter) is not installed in this browser. Install the extension and reload this page:";
+
+/** The wallet's install page, linked beside `WALLET_MISSING`. */
+export const WALLET_LINK = {
+	href: WALLET_URL,
+	text: "varialwallet.com",
+} as const;
 
 /** Thrown when the wallet is missing, locked, or refuses. */
 export class WalletError extends Error {
@@ -91,16 +106,28 @@ const PROBE_ATTEMPTS = 3;
 // Once seen, the extension does not uninstall itself mid-visit.
 let seen = false;
 
-export async function isFreighterInstalled(): Promise<boolean> {
-	for (let attempt = 0; attempt < PROBE_ATTEMPTS && !seen; attempt += 1) {
+/**
+ * `fresh` ignores the remembered answer and probes again. A run uses it
+ * before asking for access: the extension can be removed or disabled
+ * between the page load and the press, and `requestAccess` would then hang
+ * or throw the library's own wording instead of the install message.
+ */
+export async function isFreighterInstalled({
+	fresh = false,
+}: {
+	readonly fresh?: boolean;
+} = {}): Promise<boolean> {
+	let present = fresh ? false : seen;
+	for (let attempt = 0; attempt < PROBE_ATTEMPTS && !present; attempt += 1) {
 		try {
 			const result = await isConnected();
-			seen = result.isConnected === true;
+			present = result.isConnected === true;
 		} catch {
 			// A throw is as inconclusive as a timeout; try again.
 		}
 	}
-	return seen;
+	seen = seen || present;
+	return present;
 }
 
 /**
@@ -110,10 +137,8 @@ export async function isFreighterInstalled(): Promise<boolean> {
  * returns the address straight away if this site is already allowed.
  */
 export async function connect(): Promise<string> {
-	if (!(await isFreighterInstalled())) {
-		throw new WalletError(
-			"Varial (formerly Freighter) is not installed in this browser. Install the extension from varialwallet.com and reload this page.",
-		);
+	if (!(await isFreighterInstalled({ fresh: true }))) {
+		throw new WalletError(WALLET_MISSING);
 	}
 	const granted = await requestAccess();
 	throwIfError(granted);

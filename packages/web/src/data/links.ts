@@ -6,6 +6,7 @@
  * instead of spelling the address out.
  */
 export const REPO_URL = "https://github.com/sorobanguard-dev/soroban-guard";
+export const WALLET_URL = "https://varialwallet.com";
 export const NPM_URL = "https://www.npmjs.com/package/soroban-guard";
 export const X_HANDLE = "Sorobanguard";
 export const X_URL = `https://x.com/${X_HANDLE}`;

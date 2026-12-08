@@ -22,9 +22,12 @@ import {
 	isDemoContract,
 } from "../data/demo.ts";
 import { explainFailure, forBrowser } from "../data/wording.ts";
+import { REQUIRED_IDS } from "./checker-ids.ts";
 import {
 	connect,
 	isFreighterInstalled,
+	WALLET_LINK,
+	WALLET_MISSING,
 	WalletError,
 	walletNetwork,
 } from "./freighter.ts";
@@ -32,6 +35,7 @@ import { mayStillLand, owedSendBack } from "./owed.ts";
 import {
 	type Cleanup,
 	claimDemoTokens,
+	inspectTarget,
 	looksLikeAccountId,
 	looksLikeContractId,
 	type RunRequest,
@@ -53,31 +57,31 @@ const TESTNET_RPC = "https://soroban-testnet.stellar.org";
 function el<T extends HTMLElement>(id: string): T {
 	const found = document.getElementById(id);
 	if (found === null) {
-		throw new Error(`missing element: ${id}`);
+		throw new Error(`missing element: #${id}`);
 	}
 	return found as T;
 }
 
-const form = el<HTMLFormElement>("run-form");
-const contractInput = el<HTMLInputElement>("contract");
-const spenderInput = el<HTMLInputElement>("spender");
-const connectButton = el<HTMLButtonElement>("connect");
-// `run-button`, not `run`: the section owns `#run` as a scroll anchor, and
-// `el()` would find the section, cast it to a button, and leave the
+const form = el<HTMLFormElement>(REQUIRED_IDS.form);
+const contractInput = el<HTMLInputElement>(REQUIRED_IDS.contract);
+const spenderInput = el<HTMLInputElement>(REQUIRED_IDS.spender);
+const connectButton = el<HTMLButtonElement>(REQUIRED_IDS.connect);
+// `runButton`, not the section: the section owns `#run` as a scroll
+// anchor, and `el()` would find it, cast it to a button, and leave the
 // control permanently disabled without ever throwing.
-const runButton = el<HTMLButtonElement>("run-button");
-const walletState = el<HTMLParagraphElement>("wallet-state");
-const report = el<HTMLElement>("report");
-const progress = el<HTMLParagraphElement>("progress");
-const rows = el<HTMLOListElement>("rows");
-const overview = el<HTMLElement>("report-overview");
-const summary = el<HTMLHeadingElement>("summary");
-const summaryMeta = el<HTMLParagraphElement>("summary-meta");
-const highlights = el<HTMLUListElement>("report-highlights");
-const copyMarkdown = el<HTMLButtonElement>("copy-md");
-const copyJson = el<HTMLButtonElement>("copy-json");
-const useDemoButton = el<HTMLButtonElement>("use-demo");
-const faucetButton = el<HTMLButtonElement>("faucet");
+const runButton = el<HTMLButtonElement>(REQUIRED_IDS.runButton);
+const walletState = el<HTMLParagraphElement>(REQUIRED_IDS.walletState);
+const report = el<HTMLElement>(REQUIRED_IDS.report);
+const progress = el<HTMLParagraphElement>(REQUIRED_IDS.progress);
+const rows = el<HTMLOListElement>(REQUIRED_IDS.rows);
+const overview = el<HTMLElement>(REQUIRED_IDS.overview);
+const summary = el<HTMLHeadingElement>(REQUIRED_IDS.summary);
+const summaryMeta = el<HTMLParagraphElement>(REQUIRED_IDS.summaryMeta);
+const highlights = el<HTMLUListElement>(REQUIRED_IDS.highlights);
+const copyMarkdown = el<HTMLButtonElement>(REQUIRED_IDS.copyMarkdown);
+const copyJson = el<HTMLButtonElement>(REQUIRED_IDS.copyJson);
+const useDemoButton = el<HTMLButtonElement>(REQUIRED_IDS.useDemo);
+const faucetButton = el<HTMLButtonElement>(REQUIRED_IDS.faucet);
 
 let connected: string | null = null;
 let lastResults: readonly CheckResult[] = [];
@@ -92,6 +96,20 @@ let lastRanAt = "";
 
 /** Guards against a second run starting while one is in flight. */
 let running = false;
+/**
+ * Whether the visitor clicked or typed while the run was going. A click on
+ * non-focusable content leaves focus on the body, which is otherwise
+ * indistinguishable from never having moved it.
+ */
+let interactedDuringRun = false;
+
+function noteInteraction(): void {
+	if (running) {
+		interactedDuringRun = true;
+	}
+}
+document.addEventListener("pointerdown", noteInteraction, { capture: true });
+document.addEventListener("keydown", noteInteraction, { capture: true });
 
 /**
  * A faucet claim waiting in Freighter or on the ledger. The run guard's
@@ -292,8 +310,31 @@ let readsOnlyConfirmed = "";
  */
 let ranAgainst = "";
 
-function setWalletState(message: string, tone?: "error" | "ready"): void {
+/** Whether `#wallet-state` currently carries an error, so focus can go there. */
+let walletStateHasError = false;
+
+function setWalletState(
+	message: string,
+	tone?: "error" | "ready",
+	link?: { readonly href: string; readonly text: string },
+): void {
 	walletState.textContent = message;
+	if (link !== undefined) {
+		const anchor = document.createElement("a");
+		anchor.href = link.href;
+		anchor.textContent = link.text;
+		anchor.rel = "noopener noreferrer";
+		anchor.target = "_blank";
+		walletState.append(" ", anchor);
+	}
+	walletStateHasError = tone === "error";
+	if (walletStateHasError) {
+		// Focusable only while it holds the outcome: a run moves focus here
+		// when the error is what the visitor needs to read.
+		walletState.setAttribute("tabindex", "-1");
+	} else {
+		walletState.removeAttribute("tabindex");
+	}
 	if (tone === undefined) {
 		walletState.removeAttribute("data-tone");
 	} else {
@@ -340,6 +381,33 @@ function refreshRunButton(): void {
 	} else {
 		runButton.textContent = "Run 16 checks";
 	}
+}
+
+/**
+ * Where focus goes after a run: the Run button that started it is
+ * disabled, and a disabled control cannot keep focus, so without this it
+ * falls to the body and the visitor loses their place. The wallet state
+ * carries an error when one stopped the run; progress carries what
+ * happened otherwise, and the summary carries the verdict when one is
+ * shown.
+ *
+ * Only called when Run had focus. It may have moved on since — a visitor
+ * can tab or click elsewhere while the run is going — and is left alone
+ * then.
+ */
+function focusAfterRun(): void {
+	if (interactedDuringRun) {
+		return;
+	}
+	const active = document.activeElement;
+	if (active !== null && active !== document.body && active !== runButton) {
+		return;
+	}
+	if (walletStateHasError) {
+		walletState.focus();
+		return;
+	}
+	(overview.hidden ? progress : summary).focus();
 }
 
 /**
@@ -591,7 +659,12 @@ connectButton.addEventListener("click", async () => {
 		connected = null;
 		refreshRunButton();
 		refreshFaucet();
-		setWalletState(errorText(error), "error");
+		const message = errorText(error);
+		setWalletState(
+			message,
+			"error",
+			message === WALLET_MISSING ? WALLET_LINK : undefined,
+		);
 	} finally {
 		connectButton.disabled = false;
 	}
@@ -798,11 +871,16 @@ form.addEventListener("submit", async (event) => {
 	if (running) {
 		return;
 	}
+	// Captured before the button is disabled: once it is, the browser has
+	// already dropped focus, and there is no way to tell afterwards whether
+	// the button had it.
+	const focusWasOnRun = document.activeElement === runButton;
 	// Run looks up a run's write that may still land, instead of running:
 	// a lookup that sends nothing, so only what is in flight stops it.
 	const write = waitingOn?.kind === "write" ? waitingOn : undefined;
 	if (write !== undefined && busy() === undefined) {
 		running = true;
+		interactedDuringRun = false;
 		runButton.disabled = true;
 		runButton.textContent = "Checking the last run's transaction…";
 		refreshFaucet();
@@ -820,6 +898,9 @@ form.addEventListener("submit", async (event) => {
 			running = false;
 			refreshRunButton();
 			refreshFaucet();
+			if (focusWasOnRun) {
+				focusAfterRun();
+			}
 		}
 		return;
 	}
@@ -875,6 +956,7 @@ form.addEventListener("submit", async (event) => {
 
 	let suiteStarted = false;
 	running = true;
+	interactedDuringRun = false;
 	runButton.disabled = true;
 	runButton.textContent = "Running…";
 	refreshFaucet();
@@ -976,6 +1058,21 @@ form.addEventListener("submit", async (event) => {
 				"Running the reads only — this wallet holds none of this token.";
 		}
 
+		// An address that names nothing is a usage error, not a verdict, and
+		// the run itself stops on it. Asked here, before the send-back key is
+		// given up, so the retry stays available; the run reuses the answer
+		// rather than reading the contract again.
+		const inspected = await inspectTarget(contractId, TESTNET_RPC);
+		if (inspected.kind === "missing") {
+			progress.textContent = "";
+			report.hidden = true;
+			setWalletState(
+				`No contract found at ${contractId}. Check the contract ID and try again.`,
+				"error",
+			);
+			return;
+		}
+
 		// Only now is an owed send-back given up: every gate above can still
 		// stop the run, and a stopped run must leave the retry in place.
 		owed.abandon();
@@ -983,6 +1080,7 @@ form.addEventListener("submit", async (event) => {
 		const outcome = await runChecks(
 			{
 				...target,
+				inspected,
 				ownerAddress: signingAs,
 				...(spenderRaw === "" ? {} : { spenderAddress: spenderRaw }),
 			},
@@ -1022,7 +1120,15 @@ form.addEventListener("submit", async (event) => {
 		// is reported as a failure of this page rather than of the contract.
 		progress.textContent = "";
 		overview.hidden = true;
-		setWalletState(`Could not run: ${errorText(error)}`, "error");
+		if (!suiteStarted) {
+			report.hidden = true;
+		}
+		const message = errorText(error);
+		if (message === WALLET_MISSING) {
+			setWalletState(WALLET_MISSING, "error", WALLET_LINK);
+		} else {
+			setWalletState(`Could not run: ${message}`, "error");
+		}
 	} finally {
 		running = false;
 		// Stopped before the suite: "Preparing…" replaced the retry button,
@@ -1038,6 +1144,9 @@ form.addEventListener("submit", async (event) => {
 		// still has a contract and a wallet.
 		refreshRunButton();
 		refreshFaucet();
+		if (focusWasOnRun) {
+			focusAfterRun();
+		}
 	}
 });
 
@@ -1104,9 +1213,7 @@ copyJson.addEventListener("click", () => {
  */
 void isFreighterInstalled().then((present) => {
 	if (!present) {
-		setWalletState(
-			"Varial (formerly Freighter) was not detected. Install the extension from varialwallet.com and reload this page.",
-		);
+		setWalletState(WALLET_MISSING, undefined, WALLET_LINK);
 	}
 });
 

@@ -25,7 +25,7 @@ const total = groups.reduce((sum, group) => sum + group.checks.length, 0);
 <Base title={title} description={description}>
 	<Masthead page="checks" />
 
-	<main>
+	<main id="main" tabindex="-1">
 		<header class="intro">
 			<h1>The {total} SEP-41 checks</h1>
 			<p>
@@ -111,8 +111,9 @@ const total = groups.reduce((sum, group) => sum + group.checks.length, 0);
 			</div>
 		</div>
 
-		<SiteFooter />
 	</main>
+
+	<SiteFooter />
 </Base>
 
 <style>

@@ -58,6 +58,18 @@ describe("isFreighterInstalled", () => {
 		await isFreighterInstalled();
 		expect(api.isConnected).toHaveBeenCalledTimes(1);
 	});
+
+	// The remembered answer can be stale: the extension may be removed
+	// between the page load and a run. Connect must ask again rather than
+	// hang in requestAccess or surface the library's own wording.
+	it("re-probes at connect time and reports a vanished extension", async () => {
+		api.isConnected.mockResolvedValueOnce({ isConnected: true });
+		const { connect, isFreighterInstalled, WALLET_MISSING } = await load();
+		await isFreighterInstalled();
+		api.isConnected.mockResolvedValue({ isConnected: false });
+		await expect(connect()).rejects.toThrow(WALLET_MISSING);
+		expect(api.requestAccess).not.toHaveBeenCalled();
+	});
 });
 
 describe("connect", () => {

@@ -1,6 +1,8 @@
 import type { CheckResult } from "soroban-guard/src/core/types.ts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DEMO_CONTRACT } from "../src/data/demo.ts";
+import { WALLET_URL } from "../src/data/links.ts";
+import { REQUIRED_IDS } from "../src/scripts/checker-ids.ts";
 import type { Cleanup, RunOutcome } from "../src/scripts/run.ts";
 
 /**
@@ -11,7 +13,8 @@ import type { Cleanup, RunOutcome } from "../src/scripts/run.ts";
  * document of stand-ins first; the wallet and the network are stubbed one
  * layer down, in `run.ts` and `freighter.ts`.
  */
-vi.mock("../src/scripts/freighter.ts", () => ({
+vi.mock("../src/scripts/freighter.ts", async (importActual) => ({
+	...(await importActual<typeof import("../src/scripts/freighter.ts")>()),
 	connect: vi.fn(async () => WALLET),
 	isFreighterInstalled: vi.fn(async () => true),
 	walletNetwork: vi.fn(async () => ({
@@ -19,11 +22,11 @@ vi.mock("../src/scripts/freighter.ts", () => ({
 		networkPassphrase: "Test SDF Network ; September 2015",
 	})),
 	freighterSigner: vi.fn(),
-	WalletError: class extends Error {},
 }));
 vi.mock("../src/scripts/run.ts", async (importActual) => ({
 	...(await importActual<typeof import("../src/scripts/run.ts")>()),
 	runChecks: vi.fn(),
+	inspectTarget: vi.fn(),
 	tokenBalance: vi.fn(),
 	claimDemoTokens: vi.fn(),
 	transactionStatus: vi.fn(),
@@ -32,6 +35,9 @@ vi.mock("../src/scripts/run.ts", async (importActual) => ({
 
 const WALLET = "GAFD36WZNOJ4NBHB25QL6XRU2OYNIQC3IEUAXPIQ7FVDYLJE5H5ZVQ5G";
 const HASH = "ef".repeat(32);
+
+/** Where focus is, as the page's `document.activeElement` sees it. */
+let activeElement: Stand | undefined;
 
 /** An element as far as the page script uses one. */
 class Stand {
@@ -79,6 +85,10 @@ class Stand {
 	replaceChildren(...nodes: unknown[]): void {
 		this.children = nodes;
 	}
+	/** The browser moves focus here, as `document.activeElement` reports. */
+	focus(): void {
+		activeElement = this;
+	}
 	/** Run every listener for `type` to the end. */
 	async fire(type: string): Promise<void> {
 		await Promise.all(
@@ -116,35 +126,41 @@ async function pressRetry(): Promise<void> {
 let run: typeof import("../src/scripts/run.ts");
 
 beforeEach(async () => {
+	// The same map the page renders and the script looks up, so a rename
+	// cannot leave this test building stand-ins for ids nothing uses.
 	elements = new Map(
-		[
-			"run-form",
-			"contract",
-			"spender",
-			"connect",
-			"run-button",
-			"wallet-state",
-			"report",
-			"progress",
-			"rows",
-			"report-overview",
-			"summary",
-			"summary-meta",
-			"report-highlights",
-			"copy-md",
-			"copy-json",
-			"use-demo",
-			"faucet",
-		].map((id) => [id, new Stand()]),
+		Object.values(REQUIRED_IDS).map((id) => [id, new Stand()]),
 	);
+	activeElement = undefined;
+	const documentListeners = new Map<string, ((event: unknown) => unknown)[]>();
 	vi.stubGlobal("document", {
 		getElementById: (id: string) => elements.get(id) ?? null,
 		createElement: () => new Stand(),
+		get activeElement() {
+			return activeElement;
+		},
+		body: new Stand(),
+		addEventListener(type: string, listener: (event: unknown) => unknown) {
+			documentListeners.set(type, [
+				...(documentListeners.get(type) ?? []),
+				listener,
+			]);
+		},
+		dispatchEvent(event: { type: string }) {
+			for (const listener of documentListeners.get(event.type) ?? []) {
+				void listener(event);
+			}
+			return true;
+		},
 	});
 	vi.resetModules();
 	run = await import("../src/scripts/run.ts");
 	vi.mocked(run.spendableXlm).mockResolvedValue(10_000_000_000n);
 	vi.mocked(run.tokenBalance).mockResolvedValue(100n);
+	vi.mocked(run.inspectTarget).mockResolvedValue({
+		kind: "native",
+		stellarAsset: false,
+	});
 	await import("../src/scripts/checker.ts");
 	element("contract").value = DEMO_CONTRACT;
 	await element("connect").fire("click");
@@ -277,6 +293,67 @@ describe("the page after a run left a cleanup owed", () => {
 		expect(floorOfRun(1)).toBe(200);
 		expect(checked.retry).not.toHaveBeenCalled();
 		expect(retryButton()).toBeUndefined();
+	});
+
+	// The run's own first question is whether the contract exists, but it
+	// used to be asked after the key was abandoned. An undeployed address
+	// must stop the page while the retry is still available.
+	it("keeps the send-back's retry when the contract is not deployed", async () => {
+		const checked: Cleanup = {
+			failed: `the transfer back could not be confirmed. Transaction ${HASH} can no longer apply: ledger 200 closed after its deadline. Whether it applied before then is not yet known.`,
+			pendingTxHash: HASH,
+			closedAfterDeadline: 200,
+			settledThrough: 130,
+			retry: vi.fn(),
+		};
+		vi.mocked(run.runChecks)
+			.mockResolvedValueOnce({
+				results: [],
+				exitCode: 0,
+				cleanup: checked,
+			})
+			.mockResolvedValue({ results: [], exitCode: 0 });
+
+		await submit();
+		expect(retryButton()?.textContent).toBe("Check transaction status");
+
+		// The first press with a key still held only warns; the second would
+		// start the run, which is where the contract is now inspected.
+		await submit();
+		vi.mocked(run.inspectTarget).mockResolvedValue({ kind: "missing" });
+		await submit();
+
+		expect(run.runChecks).toHaveBeenCalledOnce();
+		expect(element("wallet-state").textContent).toContain(
+			`No contract found at ${DEMO_CONTRACT}`,
+		);
+		// The retry lives in the report, so the finally block re-shows it.
+		expect(element("report").hidden).toBe(false);
+		expect(retryButton()?.textContent).toBe("Check transaction status");
+	});
+
+	it("hides the opened report when the contract does not exist", async () => {
+		vi.mocked(run.inspectTarget).mockResolvedValue({ kind: "missing" });
+
+		await submit();
+
+		expect(element("report").hidden).toBe(true);
+		expect(run.runChecks).not.toHaveBeenCalled();
+	});
+
+	it("hides the opened report when a gate stops the run", async () => {
+		const freighter = await import("../src/scripts/freighter.ts");
+		vi.mocked(freighter.walletNetwork).mockResolvedValueOnce({
+			network: "PUBLIC",
+			networkPassphrase: "Public Global Stellar Network ; September 2015",
+		});
+
+		await submit();
+
+		expect(element("report").hidden).toBe(true);
+		expect(element("wallet-state").textContent).toContain(
+			"Switch it to Testnet",
+		);
 	});
 });
 
@@ -575,5 +652,94 @@ describe("every action, while a transaction may still land", () => {
 		expect(run.runChecks).toHaveBeenCalledOnce();
 		expect(run.claimDemoTokens).not.toHaveBeenCalled();
 		expect(run.transactionStatus).toHaveBeenCalledOnce();
+	});
+});
+
+// A disabled button cannot keep focus, so a run has to put it somewhere
+// useful: the error when one stopped it, the summary otherwise. A visitor
+// who moved focus during the run keeps it.
+describe("where focus goes after a run", () => {
+	it("moves to the wallet state when it carries the error", async () => {
+		// The fee gate is one of the paths that leaves its error there and
+		// clears progress.
+		vi.mocked(run.spendableXlm).mockResolvedValue(0n);
+
+		element("run-button").focus();
+		await submit();
+
+		expect(element("wallet-state").attributes.get("tabindex")).toBe("-1");
+		expect(activeElement).toBe(element("wallet-state"));
+	});
+
+	it("moves to the summary when the run reports one", async () => {
+		vi.mocked(run.runChecks).mockResolvedValue({ results: [], exitCode: 0 });
+
+		element("run-button").focus();
+		await submit();
+
+		expect(activeElement).toBe(element("summary"));
+		expect(element("wallet-state").attributes.has("tabindex")).toBe(false);
+	});
+
+	it("leaves focus alone when the visitor moved it during the run", async () => {
+		vi.mocked(run.runChecks).mockResolvedValue({ results: [], exitCode: 0 });
+
+		element("run-button").focus();
+		const done = submit();
+		element("contract").focus();
+		await done;
+
+		expect(activeElement).toBe(element("contract"));
+	});
+
+	it("leaves focus alone when the visitor clicked during the run", async () => {
+		vi.mocked(run.runChecks).mockResolvedValue({ results: [], exitCode: 0 });
+
+		element("run-button").focus();
+		const done = submit();
+		// A click on non-focusable content leaves activeElement on body, which
+		// looks like it never moved unless the interaction is recorded.
+		document.dispatchEvent(new Event("pointerdown"));
+		await done;
+
+		expect(activeElement).toBe(element("run-button"));
+	});
+});
+
+// The wallet's install page must come with the message wherever the
+// extension is found missing: at load, and again if Connect is pressed.
+describe("the link to the wallet's install page", () => {
+	const linkShown = (): Stand | undefined =>
+		element("wallet-state").children.find(
+			(child): child is Stand => child instanceof Stand && child.href !== "",
+		);
+
+	it("is beside the message when Connect finds the wallet missing", async () => {
+		const freighter = await import("../src/scripts/freighter.ts");
+		vi.mocked(freighter.connect).mockRejectedValueOnce(
+			new freighter.WalletError(freighter.WALLET_MISSING),
+		);
+
+		await element("connect").fire("click");
+
+		expect(element("wallet-state").textContent).toBe(freighter.WALLET_MISSING);
+		expect(linkShown()?.href).toBe(WALLET_URL);
+		expect(linkShown()?.textContent).toBe("varialwallet.com");
+	});
+
+	it("is beside the message when the wallet is missing on load", async () => {
+		vi.resetModules();
+		elements = new Map(
+			Object.values(REQUIRED_IDS).map((id) => [id, new Stand()]),
+		);
+		activeElement = undefined;
+		const freighter = await import("../src/scripts/freighter.ts");
+		vi.mocked(freighter.isFreighterInstalled).mockResolvedValue(false);
+
+		await import("../src/scripts/checker.ts");
+		await vi.waitFor(() => expect(linkShown()).toBeDefined());
+
+		expect(element("wallet-state").textContent).toBe(freighter.WALLET_MISSING);
+		expect(linkShown()?.href).toBe(WALLET_URL);
 	});
 });

@@ -38,7 +38,7 @@ function formatDate(iso: string | undefined): string | undefined {
 <Base title={title} description={description}>
 	<Masthead page="changelog" />
 
-	<main>
+	<main id="main" tabindex="-1">
 		<header class="intro">
 			<h1>Changelog</h1>
 			<p>
@@ -52,9 +52,9 @@ function formatDate(iso: string | undefined): string | undefined {
 				RELEASES.map((release) => (
 					<li class="release" id={anchor(release.version)}>
 						<div class="meta">
-							<a class="version" href={`#${anchor(release.version)}`}>
-								{release.version}
-							</a>
+							<h2 class="version">
+								<a href={`#${anchor(release.version)}`}>{release.version}</a>
+							</h2>
 							{release.date === undefined ? (
 								<span class="latest">Not released yet</span>
 							) : (
@@ -70,7 +70,7 @@ function formatDate(iso: string | undefined): string | undefined {
 							)}
 							{release.sections.map((section) => (
 								<section class="part">
-									<h2>{section.title}</h2>
+									<h3>{section.title}</h3>
 									<Blocks blocks={section.blocks} />
 								</section>
 							))}
@@ -86,8 +86,9 @@ function formatDate(iso: string | undefined): string | undefined {
 			<a href="https://keepachangelog.com/en/1.1.0/"> Keep a Changelog</a> format.
 		</p>
 
-		<SiteFooter />
 	</main>
+
+	<SiteFooter />
 </Base>
 
 <style>
@@ -163,15 +164,19 @@ function formatDate(iso: string | undefined): string | undefined {
 	}
 
 	.version {
+		margin: 0;
 		font-family: var(--mono);
 		font-size: 20px;
 		font-weight: 500;
-		color: var(--ink);
-		text-decoration: none;
 		letter-spacing: -0.01em;
 	}
 
-	.version:hover {
+	.version a {
+		color: var(--ink);
+		text-decoration: none;
+	}
+
+	.version a:hover {
 		text-decoration: underline;
 		text-underline-offset: 4px;
 		text-decoration-color: var(--edge);
@@ -210,7 +215,7 @@ function formatDate(iso: string | undefined): string | undefined {
 		font-size: 16px;
 	}
 
-	.part h2 {
+	.part h3 {
 		margin: 0 0 var(--space-3);
 		font-size: 14px;
 		font-weight: 500;

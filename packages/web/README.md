@@ -5,8 +5,10 @@ same sixteen checks as the CLI** in the browser, signed by the visitor's own
 Varial wallet (formerly Freighter).
 
 > **The element ids in `components/Checker.astro` are a contract.**
-> `scripts/checker.ts` looks fourteen of them up by name and throws at
-> startup if one is missing, so renaming an id there breaks the page.
+> They live in one map, `scripts/checker-ids.ts`: the component renders
+> them, `scripts/checker.ts` looks seventeen of them up by name, and the
+> lazy loader needs two before the checker exists. The page script throws
+> at startup if one is missing, so renaming an id on one side breaks /run.
 > Scope them to their component: `getElementById` returns the *first*
 > match, and two components that both called a container `rows` once meant
 > a live run would have wiped the recorded report and appended list items
@@ -19,12 +21,12 @@ talk to Soroban RPC directly and sign through a wallet extension the visitor
 controls, so a server could only sit in the way — holding keys it should not
 hold, or proxying calls it cannot improve.
 
-That leaves one real architectural question: the Stellar SDK is 674 kB, and it
-has to load before a single check runs. Astro ships **zero JavaScript by
+That leaves one real architectural question: the Stellar SDK is about 720 kB,
+and it has to load before a single check runs. Astro ships **zero JavaScript by
 default**, so the page is pre-rendered HTML a crawler reads without executing
 anything — but that alone does not keep the SDK out of the first paint. A
 static `import` inside an Astro `<script>` is bundled eagerly and served in a
-module tag, which is how this package shipped 674 kB to every visitor while its
+module tag, which is how this package shipped the SDK to every visitor while its
 README claimed otherwise.
 
 `Checker.astro` therefore pulls the module in with a **dynamic** `import()`, on
@@ -65,7 +67,9 @@ prints `○`.
 
 - **A full run signs real transactions** and moves real testnet units. `burn`
   and `burn_from` destroy one unit each, irreversibly.
-- **Several approval prompts**, one per write.
+- **Approval prompts for the writes your wallet signs.** The temporary
+  spender signs its four checks in-page, with the key generated for this tab,
+  so those ask for nothing.
 - **All sixteen run from one wallet, on any token — when setup works.** With the counterparty
   field empty, `spenderParty` in `src/scripts/run.ts` generates a temporary
   account, funds it with Friendbot, gives it a trustline when the token is a

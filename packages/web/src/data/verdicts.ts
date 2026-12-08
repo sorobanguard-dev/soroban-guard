@@ -16,6 +16,18 @@ export interface TallyEntry {
 	readonly key: string;
 }
 
+/**
+ * Status text for screen readers. The glyph is decoration; this is the
+ * verdict, and it is the only copy a non-visual reader gets.
+ */
+export const SR_LABEL: Record<CheckStatus, string> = {
+	PASS: "passed",
+	FAIL: "failed",
+	UNVERIFIABLE: "unverifiable",
+	SKIPPED: "skipped",
+	NOT_IMPLEMENTED: "not implemented",
+};
+
 export const TALLY_ORDER = [
 	{ status: "PASS", label: "PASS", key: "pass" },
 	{ status: "FAIL", label: "FAIL", key: "fail" },

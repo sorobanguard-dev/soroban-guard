@@ -1,5 +1,6 @@
 ---
 import { DEMO_FAUCET_UNITS } from "../data/demo.ts";
+import { REQUIRED_IDS } from "../scripts/checker-ids.ts";
 // The live result rows share their rules with the recorded report.
 import "../styles/report.css";
 
@@ -12,14 +13,16 @@ import "../styles/report.css";
  * does — a visitor who never scrolls this far never pays for it.
  *
  * The element ids are a contract with `scripts/checker.ts`, which looks
- * each one up by name and throws at startup if it is missing. `run-button`
- * rather than `run`, because the section owns `#run` as a scroll anchor and
- * a lookup of `run` would find the section, cast it to a button, and leave
- * the control permanently disabled without ever failing.
+ * each one up by name and throws at startup if it is missing. They come
+ * from `scripts/checker-ids.ts`, the one copy the component, the page
+ * script and the loader share; `run-button` rather than `run`, because the
+ * section owns `#run` as a scroll anchor and a lookup of `run` would find
+ * the section, cast it to a button, and leave the control permanently
+ * disabled without ever failing.
  */
 ---
 
-<section class="checker" id="run">
+<section class="checker" id={REQUIRED_IDS.section}>
 	{/*
 		No heading of its own: this now sits on /run, whose h1 introduces it.
 		A second "Run it on your token" under that would say the same thing
@@ -32,7 +35,7 @@ import "../styles/report.css";
 		labelled panel: it belongs to this form, and floating it above with
 		only a left rule made it look like a separate section.
 	*/}
-	<form id="run-form" class="panel" novalidate>
+	<form id={REQUIRED_IDS.form} class="panel" novalidate>
 		<div class="warn" role="note">
 			<h2>Before you run</h2>
 			<ul>
@@ -50,9 +53,9 @@ import "../styles/report.css";
 
 		<div class="fields">
 			<div class="field">
-				<label for="contract">Contract ID</label>
+				<label for={REQUIRED_IDS.contract}>Contract ID</label>
 				<input
-					id="contract"
+					id={REQUIRED_IDS.contract}
 					name="contract"
 					type="text"
 					spellcheck="false"
@@ -63,40 +66,43 @@ import "../styles/report.css";
 				/>
 				<p id="contract-hint" class="hint">
 					56 characters, starting with <code>C</code>.{" "}
-					<button type="button" id="use-demo" class="inline-action">
+					<button type="button" id={REQUIRED_IDS.useDemo} class="inline-action">
 						Use the demo token
 					</button>
 				</p>
 			</div>
 
-			<div class="field">
-				<label for="spender">
-					Counterparty address <span class="opt">optional</span>
-				</label>
-				<input
-					id="spender"
-					name="spender"
-					type="text"
-					spellcheck="false"
-					autocomplete="off"
-					placeholder="G…"
-					aria-describedby="spender-hint"
-				/>
-				<p id="spender-hint" class="hint">
-					Leave blank to let the checker set up a temporary signer. It
-					tries to return tokens it receives after the run, except native
-					XLM. A supplied address can receive transfers but cannot sign.
-				</p>
-			</div>
+			<details class="advanced">
+				<summary>Advanced</summary>
+				<div class="field">
+					<label for={REQUIRED_IDS.spender}>
+						Counterparty address <span class="opt">optional</span>
+					</label>
+					<input
+						id={REQUIRED_IDS.spender}
+						name="spender"
+						type="text"
+						spellcheck="false"
+						autocomplete="off"
+						placeholder="G…"
+						aria-describedby="spender-hint"
+					/>
+					<p id="spender-hint" class="hint">
+						Leave blank to let the checker set up a temporary signer. It
+						tries to return tokens it receives after the run, except native
+						XLM. A supplied address can receive transfers but cannot sign.
+					</p>
+				</div>
+			</details>
 		</div>
 
 		<footer class="form-foot">
 			<div class="actions">
-				<button type="button" id="connect" class="btn ghost">
+				<button type="button" id={REQUIRED_IDS.connect} class="btn ghost">
 					Connect Varial
 				</button>
 				{/* Shown only for the demo token with a wallet connected. */}
-				<button type="button" id="faucet" class="btn ghost" hidden>
+				<button type="button" id={REQUIRED_IDS.faucet} class="btn ghost" hidden>
 					Get {DEMO_FAUCET_UNITS} test VULN
 				</button>
 				<!--
@@ -105,29 +111,29 @@ import "../styles/report.css";
 					this label as soon as it runs — so the pre-hydration state has
 					to be true rather than aspirational.
 				-->
-				<button type="submit" id="run-button" class="btn" disabled>
+				<button type="submit" id={REQUIRED_IDS.runButton} class="btn" disabled>
 					Paste a contract, connect a wallet
 				</button>
 			</div>
 
-			<p id="wallet-state" class="state" role="status" aria-live="polite">
+			<p id={REQUIRED_IDS.walletState} class="state" role="status" aria-live="polite">
 				Not connected.
 			</p>
 		</footer>
 	</form>
 
-	<div id="report" class="live-report" hidden>
-		<div id="report-overview" class="overview" hidden>
-			<h2 id="summary" aria-live="polite"></h2>
-			<p id="summary-meta" class="summary-meta"></p>
-			<ul id="report-highlights" class="highlights" hidden></ul>
+	<div id={REQUIRED_IDS.report} class="live-report" hidden>
+		<div id={REQUIRED_IDS.overview} class="overview" hidden>
+			<h2 id={REQUIRED_IDS.summary} aria-live="polite" tabindex="-1"></h2>
+			<p id={REQUIRED_IDS.summaryMeta} class="summary-meta"></p>
+			<ul id={REQUIRED_IDS.highlights} class="highlights" hidden></ul>
 			<div class="actions">
-				<button type="button" id="copy-md" class="btn ghost">Copy CHECKS.md</button>
-				<button type="button" id="copy-json" class="btn ghost">Copy JSON</button>
+				<button type="button" id={REQUIRED_IDS.copyMarkdown} class="btn ghost">Copy CHECKS.md</button>
+				<button type="button" id={REQUIRED_IDS.copyJson} class="btn ghost">Copy JSON</button>
 			</div>
 		</div>
-		<p id="progress" class="state" role="status" aria-live="polite"></p>
-		<ol id="rows" class="rows" aria-label="All check results"></ol>
+		<p id={REQUIRED_IDS.progress} class="state" role="status" aria-live="polite" tabindex="-1"></p>
+		<ol id={REQUIRED_IDS.rows} class="rows" aria-label="All check results"></ol>
 	</div>
 </section>
 
@@ -241,6 +247,21 @@ import "../styles/report.css";
 		display: grid;
 		grid-template-columns: minmax(0, 1fr);
 		gap: var(--space-6);
+	}
+
+	.advanced {
+		border-top: 1px solid var(--edge);
+		padding-top: var(--space-4);
+	}
+
+	.advanced summary {
+		cursor: pointer;
+		color: var(--dim);
+		font-size: 13px;
+	}
+
+	.advanced .field {
+		margin-top: var(--space-4);
 	}
 
 	.field {

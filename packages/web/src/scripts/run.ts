@@ -41,7 +41,10 @@ import {
 } from "soroban-guard/src/core/invoke.ts";
 import { exitCodeFor } from "soroban-guard/src/core/report.ts";
 import { runSuite } from "soroban-guard/src/core/runner.ts";
-import { inspectContract } from "soroban-guard/src/core/spec.ts";
+import {
+	type ContractCode,
+	inspectContract,
+} from "soroban-guard/src/core/spec.ts";
 import type { CheckResult } from "soroban-guard/src/core/types.ts";
 import type { Party, Sep41Context } from "soroban-guard/src/sep41/context.ts";
 import { sep41Suite, withCoverageGaps } from "soroban-guard/src/sep41/index.ts";
@@ -74,6 +77,13 @@ export interface RunRequest {
 	 * first, is not something a transaction of the page moves.
 	 */
 	readonly minLedger?: number;
+	/**
+	 * What `inspectContract` found for `contractId`, when the page already
+	 * asked. The run reuses that answer instead of reading the contract
+	 * twice: the page checks existence before it gives up anything a run
+	 * would, such as a pending send-back's key.
+	 */
+	readonly inspected?: ContractCode;
 }
 
 /**
@@ -775,6 +785,22 @@ export function looksLikeAccountId(value: string): boolean {
 }
 
 /**
+ * Inspect the contract a run would assess, before the page starts one. An
+ * address that names nothing stops the page while a pending send-back's
+ * key is still held; `runChecks` takes the answer as `inspected` and does
+ * not read the contract again.
+ */
+export async function inspectTarget(
+	contractId: string,
+	rpcUrl: string,
+): Promise<ContractCode> {
+	return inspectContract(
+		new rpc.Server(rpcUrl, { timeout: RPC_TIMEOUT_MS }),
+		contractId.trim(),
+	);
+}
+
+/**
  * Run the full suite against a contract, signing through the wallet.
  *
  * Each write waits for a ledger to close. `onProgress` reports completed
@@ -791,7 +817,15 @@ export async function runChecks(
 	// The spec, when the contract has one. A WASM token's spec says which
 	// members it declares, so undeclared ones report NOT_IMPLEMENTED without
 	// spending a call; a SAC has none and every member is attempted blind.
-	const inspected = await inspectContract(server, contractId);
+	const inspected =
+		request.inspected ?? (await inspectContract(server, contractId));
+	// Same early stop as the CLI: an address that names nothing is a usage
+	// error, not a verdict. Funding the temporary account first would spend
+	// a faucet claim and then report a wall of unassessed rows against a
+	// contract that is not there.
+	if (inspected.kind === "missing") {
+		throw new Error(`no contract found at ${contractId}`);
+	}
 	const specFunctions = inspected.kind === "wasm" ? inspected.functions : null;
 
 	// Simulation needs a source account with a sequence number. The wallet's
