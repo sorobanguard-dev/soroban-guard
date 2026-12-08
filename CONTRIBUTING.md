@@ -36,10 +36,12 @@ pnpm install
 ## Checks
 
 ```sh
-pnpm typecheck          # strict tsc, all packages
-pnpm check:ci           # Biome lint + format verification (read-only)
-pnpm test               # offline unit tests — always green, no network
-pnpm test:live          # testnet live tests — needs `.env` sourced
+pnpm typecheck                      # strict tsc, all packages
+pnpm check:ci                       # Biome lint + format verification (read-only)
+pnpm test                           # offline unit tests — always green, no network
+pnpm test:coverage                  # the same suites with a coverage report
+pnpm test:live                      # testnet live tests — needs `.env` sourced
+pnpm --filter @soroban-guard/web build  # static site build (Astro)
 ```
 
 `pnpm check` (without `:ci`) rewrites files via Biome — run it before
@@ -58,6 +60,20 @@ The layers, and what each one proves:
 CI also runs a changed-test gate: a pull request from outside the
 maintainers that changes `packages/*/src/` or `packages/*/scripts/`
 without changing anything under `packages/*/tests/` fails until it does.
+A deleted test does not satisfy the gate.
+
+The workflow files under `.github/workflows/` are linted with
+[actionlint](https://github.com/rhysd/actionlint), which also runs
+shellcheck over their inline `run:` scripts.
+
+## Dependencies
+
+Dependabot opens PRs when a dependency has a newer version; the `audit`
+workflow asks a different question every Monday at 06:17 UTC (and on
+demand): does anything already installed have a published advisory? It
+runs `pnpm audit --prod`, so a dev-only advisory does not fail it. Pull
+requests run the same production-only audit, so a lockfile change is
+checked before it merges.
 
 ## Conventions
 

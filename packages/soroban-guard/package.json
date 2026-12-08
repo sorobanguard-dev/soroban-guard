@@ -39,6 +39,7 @@
 		"typecheck": "tsc --noEmit",
 		"soroban-guard": "node src/cli.ts",
 		"test": "vitest run tests/unit",
+		"test:coverage": "vitest run tests/unit --coverage",
 		"test:live": "vitest run tests/live",
 		"test:watch": "vitest"
 	},
@@ -49,7 +50,8 @@
 		"node": ">=24"
 	},
 	"devDependencies": {
-		"@types/node": "26.6.5",
+		"@types/node": "24.13.4",
+		"@vitest/coverage-v8": "5.1.2",
 		"vitest": "5.1.2"
 	},
 	"repository": {

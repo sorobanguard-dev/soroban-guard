@@ -127,12 +127,18 @@ async function wrappedAsset(
 		return "native";
 	}
 	const match = /^([A-Za-z0-9]{1,12}):(G[A-Z2-7]{55})$/.exec(outcome.value);
+	const code = match?.[1];
+	const issuer = match?.[2];
 	// The issuer is checksummed, not just shape-matched: a name that merely
 	// looks like CODE:ISSUER would otherwise cost a pointless trustline.
-	if (match === null || !StrKey.isValidEd25519PublicKey(match[2])) {
+	if (
+		code === undefined ||
+		issuer === undefined ||
+		!StrKey.isValidEd25519PublicKey(issuer)
+	) {
 		return undefined;
 	}
-	return new Asset(match[1], match[2]);
+	return new Asset(code, issuer);
 }
 
 /**

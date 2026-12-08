@@ -37,15 +37,21 @@ export interface CheckReference {
 
 const CHECK_HEADING = /^`(sep41-[a-z_-]+)`\s+—\s+(interface|behavior)\s*$/;
 
+function isLayer(value: string | undefined): value is CheckEntry["layer"] {
+	return value === "interface" || value === "behavior";
+}
+
 export function parseCheckReference(markdown: string): CheckReference {
-	const [head, ...groupTexts] = markdown.replace(/\r\n/g, "\n").split(/^## /m);
+	const [head = "", ...groupTexts] = markdown
+		.replace(/\r\n/g, "\n")
+		.split(/^## /m);
 	// Drop the `# Checks reference` title line; the page has its own.
 	const method = blocks(head.replace(/^# .*\n/, ""));
 
 	const groups: CheckGroup[] = [];
 	for (const text of groupTexts) {
-		const [title, ...rest] = text.split("\n");
-		const [introText, ...checkTexts] = rest.join("\n").split(/^### /m);
+		const [title = "", ...rest] = text.split("\n");
+		const [introText = "", ...checkTexts] = rest.join("\n").split(/^### /m);
 		// `## Verdicts` is left out by name: the site explains verdicts on the
 		// home page. Any other section without checks is an error rather
 		// than a silent drop — a new `## Premises` in the doc would otherwise
@@ -59,21 +65,22 @@ export function parseCheckReference(markdown: string): CheckReference {
 			);
 		}
 		const checks = checkTexts.map((checkText) => {
-			const [heading, ...body] = checkText.split("\n");
+			const [heading = "", ...body] = checkText.split("\n");
 			const match = CHECK_HEADING.exec(heading.trim());
-			if (match === null) {
+			const id = match?.[1];
+			const layer = match?.[2];
+			if (id === undefined || !isLayer(layer)) {
 				throw new Error(
 					`check-reference.md: unreadable check heading: ${heading}`,
 				);
 			}
-			const id = match[1];
 			const { member, qualifier } = displayId(id);
 			return {
 				id,
 				anchor: checkAnchor(id),
 				member,
 				qualifier,
-				layer: match[2] as CheckEntry["layer"],
+				layer,
 				body: blocks(body.join("\n")),
 			};
 		});
