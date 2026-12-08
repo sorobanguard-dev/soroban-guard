@@ -53,9 +53,11 @@ const REWRITES: readonly (readonly [RegExp, string])[] = [
 		/point SPENDER_ADDRESS at a non-issuer account/g,
 		"enter a counterparty that is not the issuer",
 	],
+	// A counterparty entered on this page cannot sign, and burn_from needs
+	// the spender's signature, so the only remedy here is the CLI.
 	[
 		/point SPENDER_SECRET at a non-issuer account/g,
-		"enter a counterparty that is not the issuer",
+		"use the CLI with a spender key for an account that is not the issuer",
 	],
 	[/its key is discarded at exit/g, "nobody holds its key"],
 ];
