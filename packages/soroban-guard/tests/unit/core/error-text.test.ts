@@ -1,5 +1,43 @@
 import { describe, expect, it } from "vitest";
-import { errorText } from "../../../src/core/error-text.ts";
+import { errorText, redactSecretSeeds } from "../../../src/core/error-text.ts";
+
+describe("redactSecretSeeds", () => {
+	const seed = `S${"A".repeat(55)}`;
+
+	it("replaces a seed wherever it appears", () => {
+		expect(redactSecretSeeds(`key ${seed} rejected`)).toBe(
+			"key <redacted secret key> rejected",
+		);
+		expect(redactSecretSeeds(`${seed} ${seed}`)).toBe(
+			"<redacted secret key> <redacted secret key>",
+		);
+	});
+
+	it("replaces a seed next to punctuation, as in a flag, path or quote", () => {
+		expect(redactSecretSeeds(`--${seed}`)).toBe("--<redacted secret key>");
+		expect(redactSecretSeeds(`https://rpc/${seed}/x`)).toBe(
+			"https://rpc/<redacted secret key>/x",
+		);
+		expect(redactSecretSeeds(`"${seed}"`)).toBe('"<redacted secret key>"');
+	});
+
+	// A 69-character muxed address can hold `S` plus 55 base32 characters
+	// inside it; cutting that out would corrupt the address in a report.
+	it("leaves a longer base32 run such as a muxed address whole", () => {
+		const muxed =
+			"MD7X7DKSDSIEW65NAKKU3YYVJVTNYJNRBWS7HFYSSWA2FQYVPFDEOAAAAAAAAAAAAFAPQ";
+		expect(redactSecretSeeds(`to ${muxed}`)).toBe(`to ${muxed}`);
+		expect(redactSecretSeeds(`A${seed}`)).toBe(`A${seed}`);
+	});
+
+	it("leaves contract and account addresses alone", () => {
+		const contract = `C${"A".repeat(55)}`;
+		const account = `G${"A".repeat(55)}`;
+		expect(redactSecretSeeds(`${contract} ${account}`)).toBe(
+			`${contract} ${account}`,
+		);
+	});
+});
 
 describe("errorText", () => {
 	it("gives an Error's message unchanged", () => {

@@ -329,10 +329,29 @@ describe("cli arguments", () => {
 		(mode) => {
 			const secret = Keypair.random().secret();
 			const format = mode === "json" ? ["--format", "json"] : [];
+			// A signer makes the consent gate speak, so the passphrase cases
+			// reach the messages that name the network.
+			const signer = { OWNER_SECRET: Keypair.random().secret() };
 			const runs = [
 				run([secret, ...format]),
 				run([CONTRACT, "--format", secret]),
 				run([CONTRACT, ...format], { OWNER_ADDRESS: secret }),
+				run([CONTRACT, ...format, "--passphrase", secret], signer),
+				run(
+					[
+						CONTRACT,
+						...format,
+						"--passphrase",
+						secret,
+						"--allow-non-testnet-write",
+					],
+					signer,
+				),
+				run([CONTRACT, ...format], {
+					...signer,
+					NETWORK_PASSPHRASE: secret,
+				}),
+				run([CONTRACT, ...format, `--${secret}`]),
 			];
 			for (const { out, err } of runs) {
 				expect(out).not.toContain(secret);

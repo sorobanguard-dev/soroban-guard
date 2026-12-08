@@ -48,6 +48,30 @@ export function isWriteSafePassphrase(passphrase: string): boolean {
 }
 
 /**
+ * A passphrase as a name a message can print.
+ *
+ * The passphrase itself is not secret by design, but it is an arbitrary
+ * string the operator supplies, and a secret pasted into it must not come
+ * back out in an error. Known networks get their name; anything else is
+ * described rather than quoted.
+ */
+function networkName(passphrase: string): string {
+	if (passphrase === TESTNET_PASSPHRASE) {
+		return "Testnet";
+	}
+	if (passphrase === "Test SDF Future Network ; October 2022") {
+		return "Futurenet";
+	}
+	if (passphrase === PUBLIC_PASSPHRASE) {
+		return "Mainnet";
+	}
+	if (passphrase === "Standalone Network ; February 2017") {
+		return "the standalone network";
+	}
+	return "an unrecognised network passphrase";
+}
+
+/**
  * A fully-qualified name ends in a dot — `stellar.org.` is legal DNS and
  * resolves identically, so it must not slip past a host comparison. `URL`
  * already lowercases and strips the port.
@@ -83,7 +107,7 @@ export function writeRefusalReason(input: ConsentInput): string | null {
 	}
 	const passphraseIsWriteSafe = isWriteSafePassphrase(input.passphrase);
 	if (!passphraseIsWriteSafe && !input.override) {
-		return `refusing to sign on "${input.passphrase}": write checks are testnet-only. Unset the *_SECRET variables to run reads, or pass --allow-non-testnet-write if you meant it.`;
+		return `refusing to sign on ${networkName(input.passphrase)}: write checks are testnet-only. Unset the *_SECRET variables to run reads, or pass --allow-non-testnet-write if you meant it.`;
 	}
 	// Exact, not by category: a passphrase names one specific network, and
 	// two test networks are as incompatible with each other as either is
@@ -92,7 +116,7 @@ export function writeRefusalReason(input: ConsentInput): string | null {
 	const host = canonicalHost(input.rpcHostname);
 	const expected = KNOWN_RPC_HOSTS.get(host);
 	if (expected !== undefined && expected !== input.passphrase) {
-		return `network mismatch: ${host} serves "${expected}", but this run signs for "${input.passphrase}". A transaction signed for one network is rejected by the other, which would report as the contract refusing. Fix whichever half is wrong.`;
+		return `network mismatch: ${host} serves ${networkName(expected)}, but this run signs for ${networkName(input.passphrase)}. A transaction signed for one network is rejected by the other, which would report as the contract refusing. Fix whichever half is wrong.`;
 	}
 	return null;
 }

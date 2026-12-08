@@ -17,6 +17,25 @@ export function errorText(error: unknown): string {
 	}
 }
 
+/**
+ * A Stellar secret seed: `S` and 55 base32 characters, standing alone. The
+ * boundaries matter: a muxed address (`M…`, 69 characters) or another long
+ * base32 run can contain `S` followed by 55 base32 characters, and must not
+ * be cut into.
+ */
+const SECRET_SEED = /(?<![A-Z2-7])S[A-Z2-7]{55}(?![A-Z2-7])/g;
+
+/**
+ * Replace anything shaped like a Stellar secret seed.
+ *
+ * The last line of defence at an output boundary: a key pasted into the
+ * wrong argument can reach a message built elsewhere, and a message is
+ * easier to scrub than every path that might quote it.
+ */
+export function redactSecretSeeds(text: string): string {
+	return text.replace(SECRET_SEED, "<redacted secret key>");
+}
+
 function describe(error: unknown): string {
 	if (error instanceof Error) {
 		return error.message;
