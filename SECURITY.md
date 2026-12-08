@@ -4,9 +4,37 @@
 behave per spec?). It is not a security audit: a passing report says
 nothing about admin powers, upgradeability, or economic safety.
 
-**Rules for operators:** testnet only. Never place mainnet secret keys in
-`.env` or anywhere near this tool.
+This policy covers the `soroban-guard` CLI and its npm package, and the
+browser checker at [sorobanguard.com/run](https://sorobanguard.com/run)
+(the `@soroban-guard/web` package in this repository).
 
-**Reporting a vulnerability:** please use GitHub's private vulnerability
-reporting (Security tab → Report a vulnerability) so details stay private
-until fixed. Do not open public issues for security reports.
+**Rules for operators:** Testnet by default. Mainnet reads are supported.
+Mainnet writes are possible only with `--allow-non-testnet-write`; they are
+unsupported and at your own risk. Keep Mainnet keys out of `.env` and out of
+the browser checker.
+
+## Supported versions
+
+Only the latest release and `main` receive security fixes; older
+releases are not supported.
+
+| Version | Supported |
+| ------- | --------- |
+| Latest `soroban-guard` on npm | Yes |
+| `main` (from source) | Yes |
+| Older releases | No |
+
+The browser checker is served from the latest deployment, so it has no
+version to pin. For the CLI, upgrade with
+`npm install -g soroban-guard@latest` before reporting.
+
+## Reporting a vulnerability
+
+Please use GitHub's private vulnerability reporting (Security tab →
+Report a vulnerability) so details stay private until fixed. Do not open
+public issues for security reports.
+
+We aim to acknowledge a report within 7 days and to give an assessment
+(severity, affected versions, and a remediation plan) within 30 days.
+These are best-effort targets for a small project, not a guarantee. We
+will coordinate disclosure with you before publishing anything.

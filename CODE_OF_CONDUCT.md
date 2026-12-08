@@ -36,7 +36,9 @@ This Code of Conduct applies within all community spaces, and also applies when 
 
 ## Enforcement
 
-Instances of abusive, harassing, or otherwise unacceptable behavior may be reported to the project maintainer via GitHub's private vulnerability reporting flow (Security tab → Report a vulnerability), which keeps the report and the reporter's identity confidential. Do not open public issues for conduct reports.
+Instances of abusive, harassing, or otherwise unacceptable behavior may be reported privately to the project maintainer, Sergei Birtanov (@birserg), at [arigatosf@gmail.com](mailto:arigatosf@gmail.com). Conduct reports go only to him, and are kept confidential, including the reporter's identity.
+
+This address is separate from the security channel: do not use GitHub's private vulnerability reporting (see [SECURITY.md](SECURITY.md)) or a public issue for a conduct report.
 
 All community leaders are obligated to respect the privacy and security of the reporter of any incident.
 

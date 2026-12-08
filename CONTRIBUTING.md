@@ -2,9 +2,10 @@
 
 There are four ways in, and each has a path:
 
-* **A bug** — open an issue from the *Bug report* template. Search the
-  open issues first; a duplicate with a better reproduction is still
-  welcome, as a comment on the original.
+* **A bug** — open an issue from the *Bug report* template (CLI) or the
+  *Browser checker bug* template (web). Search the open issues first; a
+  duplicate with a better reproduction is still welcome, as a comment on
+  the original.
 * **A new check** — open an issue from the *New check proposal* template
   and wait for a reply before writing code. A check is a claim about
   every token it runs against, so its spec clause and its false-positive

@@ -1,5 +1,5 @@
 name: Bug report
-description: The guard reported something wrong, or crashed
+description: The CLI reported something wrong, or crashed
 title: "[bug]: "
 labels: ["bug"]
 body:
@@ -7,9 +7,9 @@ body:
     id: contract
     attributes:
       label: Contract ID
-      description: The C... address that was checked
-    validations:
-      required: true
+      description: >-
+        The C... address that was checked. Leave blank if the CLI crashed
+        before it could read a contract.
   - type: textarea
     id: command
     attributes:
@@ -19,6 +19,29 @@ body:
         it contains — API keys or tokens embedded in an RPC URL above all,
         since that is the one place this CLI accepts one. Keep contract IDs
         and addresses; they are public and we need them to reproduce.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: soroban-guard version
+      description: The output of `soroban-guard --version` (or `npx soroban-guard --version`).
+      placeholder: 0.5.2
+    validations:
+      required: true
+  - type: input
+    id: node
+    attributes:
+      label: Node version
+      description: The output of `node --version`.
+      placeholder: v24.14.1
+    validations:
+      required: true
+  - type: input
+    id: os
+    attributes:
+      label: Operating system
+      placeholder: e.g. macOS 15.2, Ubuntu 24.04, Windows 11
     validations:
       required: true
   - type: textarea

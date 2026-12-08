@@ -1,0 +1,56 @@
+name: Browser checker bug
+description: The web checker at sorobanguard.com/run misbehaved
+title: "[web]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: >-
+        This issue is public. Before pasting a command, output, console error
+        or screenshot, remove keys, secret seeds and keyed RPC URLs.
+  - type: input
+    id: contract
+    attributes:
+      label: Contract ID
+      description: >-
+        The C... address you ran, if the bug involves a run. Leave blank for
+        a page or wallet problem.
+  - type: input
+    id: url
+    attributes:
+      label: Page URL
+      description: Where it happened.
+      placeholder: https://sorobanguard.com/run
+    validations:
+      required: true
+  - type: input
+    id: browser
+    attributes:
+      label: Browser and operating system
+      placeholder: e.g. Chrome 131 on macOS 15.2
+    validations:
+      required: true
+  - type: input
+    id: wallet
+    attributes:
+      label: Wallet and version
+      description: The wallet that signed, if one was involved.
+      placeholder: e.g. Varial 5.1
+  - type: textarea
+    id: happened
+    attributes:
+      label: What happened?
+      description: >-
+        What you did, what you expected, and what the page did instead.
+        This becomes a public issue: redact every secret, key, or token.
+    validations:
+      required: true
+  - type: textarea
+    id: console
+    attributes:
+      label: Browser console errors
+      description: >-
+        Paste errors from the browser's developer console as text, and attach
+        a screenshot after opening the issue if it helps. Remove keys, secret
+        seeds and keyed RPC URLs first.
+      render: text
