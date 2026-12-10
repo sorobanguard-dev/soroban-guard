@@ -23,10 +23,12 @@ On Testnet, [SET passed all 16 checks](https://sorobanguard.com/reports/set.json
   - [Example reports](#example-reports)
   - [Checking writes](#checking-writes)
   - [Exit codes](#exit-codes)
+- [Checks reference](docs/check-reference.md)
 - [Web UI](#web-ui)
 - [Why](#why)
 - [Scope](#scope)
 - [Current limitations](#current-limitations)
+- [Contributing](#contributing)
 - [License](#license)
 
 ## Status
@@ -229,8 +231,9 @@ with enough of the token. A verified violation takes precedence over
 unassessed checks and returns `1`. A run with unassessed checks and no
 verified violation returns `2`.
 
-See the [JSON report contract](docs/report-schema.md) for integration
-details and [CONTRIBUTING.md](CONTRIBUTING.md) for the development workflow.
+See the [checks reference](docs/check-reference.md) for what each check
+proves, the [JSON report contract](docs/report-schema.md) for integration
+details, and [CONTRIBUTING.md](CONTRIBUTING.md) for the development workflow.
 
 ## Web UI
 
@@ -373,6 +376,13 @@ is a violation of the clause as written, not a variation the tool tolerates.
 * `approve` sets an expiration 17,280 ledgers ahead (roughly a day) and
   does not verify it was stored: `allowance()` returns the amount alone,
   never its `live_until_ledger`.
+
+## Contributing
+
+Issues and pull requests are welcome. [CONTRIBUTING.md](CONTRIBUTING.md)
+covers setup, the check commands, and conventions; [SUPPORT.md](SUPPORT.md)
+says where to ask questions, and [SECURITY.md](SECURITY.md) covers private
+security reports.
 
 ## License
 
