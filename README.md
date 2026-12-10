@@ -244,8 +244,9 @@ Paste a contract ID and approve the transaction prompts in Varial to get
 the same verdicts as the CLI, with live progress,
 an explorer link for every transaction, and CHECKS.md / JSON export.
 
-There is no backend. The page talks to Soroban RPC directly and signing
-happens inside the extension, so your secret key never reaches the page.
+There is no backend. The page talks to Soroban RPC directly. Your wallet signs
+inside the extension, so your secret key never reaches the page; the temporary
+spender account's key is generated in the tab and never leaves it.
 
 **One wallet runs all sixteen**, when the page can set up its temporary
 account. Connect the wallet that holds your token

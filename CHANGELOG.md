@@ -36,6 +36,15 @@ log, not here.
   errors. Check `schema` before reading the document as a report.
 - Terminal layout measures display width, so CJK text and emoji sequences
   no longer overflow the line.
+- The browser checker's recorded report is keyboard- and screen-reader
+  usable: native disclosures work without JavaScript, each row names its
+  verdict, and every disclosure button names its check.
+- Every web page has a skip link to its main content, a run moves focus to
+  its result, and the animated terminal keeps a readable copy for assistive
+  technology.
+- The counterparty field sits under Advanced, a missing wallet links to its
+  install page, and a contract that does not exist is reported before any
+  account is funded.
 
 ### Fixed
 
@@ -50,6 +59,14 @@ log, not here.
   wherever it would have been printed.
 - Long error messages are written completely before the process exits,
   instead of being cut at the pipe buffer.
+- A contract that does not exist is reported before the browser checker
+  discards a pending send-back, so the retry to return its units stays
+  available.
+- After a browser run, focus goes to what shows the outcome: an error in the
+  wallet state, or the summary. A visitor who moved focus during the run
+  keeps it.
+- Connect links a missing wallet to its install page, as the initial
+  detection does.
 
 ## [0.5.2] — 2026-12-01
 

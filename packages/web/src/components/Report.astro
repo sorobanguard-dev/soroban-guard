@@ -2,7 +2,7 @@
 import { STATUS_GLYPH } from "soroban-guard/src/core/types.ts";
 import type { CheckStatus } from "soroban-guard/src/core/types.ts";
 import { checkAnchor, displayId } from "../data/check-id.ts";
-import { TALLY_ORDER } from "../data/verdicts.ts";
+import { SR_LABEL, TALLY_ORDER } from "../data/verdicts.ts";
 import "../styles/report.css";
 
 /**
@@ -83,24 +83,24 @@ const short = `${contractId.slice(0, 8)}…${contractId.slice(-7)}`;
 	<div class="rows">
 		{
 			rows.map((row) => (
-				<div class="row" data-v={row.status}>
-					<span class="g" aria-hidden="true">{STATUS_GLYPH[row.status]}</span>
-					<span class="rid" title={row.id}>
-						<span class="member">{displayId(row.id).member}</span>
-						{displayId(row.id).qualifier !== undefined && (
-							<span class="qual">{displayId(row.id).qualifier}</span>
-						)}
-					</span>
-					<span class="said">{row.actual}</span>
-					<button
-						class="why"
-						type="button"
-						aria-expanded="false"
-						aria-controls={`drawer-${row.id}`}
-					>
-						WHY
-					</button>
-					<div class="drawer" id={`drawer-${row.id}`} hidden>
+				<details class="row" data-v={row.status}>
+					<summary>
+						<span class="g" aria-hidden="true">{STATUS_GLYPH[row.status]}</span>
+						<span class="sr-only">{SR_LABEL[row.status]}</span>
+						<span class="rid" title={row.id}>
+							<span class="member">{displayId(row.id).member}</span>
+							{displayId(row.id).qualifier !== undefined && (
+								<span class="qual">{displayId(row.id).qualifier}</span>
+							)}
+						</span>
+						<span class="said">{row.actual}</span>
+						<span class="why">
+							<span class="when-closed">WHY</span>
+							<span class="when-open">HIDE</span>
+							<span class="sr-only">: details for {checkAnchor(row.id)}</span>
+						</span>
+					</summary>
+					<div class="drawer">
 						<dl>
 							<dt>EXPECTED</dt>
 							<dd>{row.expected}</dd>
@@ -132,7 +132,7 @@ const short = `${contractId.slice(0, 8)}…${contractId.slice(-7)}`;
 							What this check proves
 						</a>
 					</div>
-				</div>
+				</details>
 			))
 		}
 	</div>
@@ -143,7 +143,3 @@ const short = `${contractId.slice(0, 8)}…${contractId.slice(-7)}`;
 		<span>{rows.length} checks</span>
 	</div>
 </div>
-
-<script>
-	import "../scripts/report-disclosure.ts";
-</script>

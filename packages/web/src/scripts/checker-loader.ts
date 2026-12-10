@@ -1,5 +1,5 @@
 /**
- * The checker — and with it the 674 kB Stellar SDK — is fetched on first
+ * The checker — and with it the 720 kB Stellar SDK — is fetched on first
  * interaction, not on page load.
  *
  * A static `import` would be bundled eagerly and served in a module script
@@ -14,7 +14,17 @@
  * Idempotent: `import()` caches the module, and the listeners remove
  * themselves after the first hit.
  */
-const section = document.getElementById("run");
+import { REQUIRED_IDS } from "./checker-ids.ts";
+
+const section = document.getElementById(REQUIRED_IDS.section);
+if (section === null) {
+	// A markup bug, not a network one: name the missing id so a rename in
+	// Checker.astro can be diagnosed from the console alone. The page has
+	// nothing to attach to, so there is nothing more this module can do.
+	console.error(
+		`soroban-guard: no #${REQUIRED_IDS.section} on this page; the checker cannot start`,
+	);
+}
 
 let loading: Promise<unknown> | null = null;
 let ready = false;
@@ -37,12 +47,19 @@ function loadChecker(): Promise<unknown> {
 			// The reason goes to the console: the status line is for the
 			// visitor, and without this the failure would leave no trace.
 			console.error("soroban-guard: the checker failed to load", error);
-			const state = document.getElementById("wallet-state");
+			const state = document.getElementById(REQUIRED_IDS.walletState);
 			if (state !== null) {
+				// A missing element is a markup bug, and blaming the connection
+				// would send the visitor to fix the wrong thing. Anything else
+				// is usually the download itself.
+				const missing =
+					error instanceof Error &&
+					error.message.startsWith("missing element:");
 				// Reload, not retry: a browser caches a failed module import for
 				// its URL, so pressing a button again cannot succeed.
-				state.textContent =
-					"The checker could not load. Check your connection and reload the page.";
+				state.textContent = missing
+					? "The checker could not start: part of the page is missing. Reload after the site is updated."
+					: "The checker could not load. Check your connection and reload the page.";
 				state.dataset.tone = "error";
 			}
 			throw error;

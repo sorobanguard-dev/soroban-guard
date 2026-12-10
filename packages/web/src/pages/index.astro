@@ -105,6 +105,11 @@ const TERMINAL: readonly (readonly Token[])[] = [
 	[{ text: "  --passphrase 'Test SDF Network ; September 2015'" }],
 ];
 
+/** The same command as one string, for the static copy readers get. */
+const TERMINAL_TEXT = TERMINAL.map((line) =>
+	line.map((token) => token.text).join(""),
+).join("\n");
+
 const example = CONFORMANCE_RUNS.find((run) => run.name === "set");
 if (example === undefined) throw new Error("The homepage requires a recorded SET run");
 const exampleChecks = [
@@ -124,7 +129,7 @@ const readCommand = [
 <Base title={title} description={description}>
 	<Masthead page="home" />
 
-	<main>
+	<main id="main" tabindex="-1">
 		<section class="hero">
 			<p class="built-on">
 				Built for <StellarMark height={17} />
@@ -207,7 +212,10 @@ const readCommand = [
 					<i class="dot green" aria-hidden="true"></i>
 					<span class="code-label">zsh</span>
 				</div>
-				<pre class="code-out"><code>{
+				{/* The animated copy is decoration: the typing loop hides lines
+				    it has not reached yet, which would take the command away
+				    from a screen reader and from find-in-page. */}
+				<pre class="code-out" aria-hidden="true"><code>{
 					TERMINAL.map((line, lineIndex) => (
 						<span class="code-line" data-line={lineIndex}>{
 							line.map((token) =>
@@ -220,6 +228,8 @@ const readCommand = [
 						}</span>
 					))
 				}</code></pre>
+				{/* The command as text, always present and never hidden. */}
+				<pre class="code-out sr-only"><code>{TERMINAL_TEXT}</code></pre>
 				<p class="exits">
 					Exits <b>0</b> conformant · <b>1</b> a finding · <b>2</b> no verdict
 					reached — so a pipeline gates on the answer instead of parsing text.
@@ -313,8 +323,9 @@ const readCommand = [
 			</div>
 		</section>
 
-		<SiteFooter />
 	</main>
+
+	<SiteFooter />
 </Base>
 
 <style>

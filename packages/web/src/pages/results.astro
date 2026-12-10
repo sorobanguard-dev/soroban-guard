@@ -2,6 +2,7 @@
 import Masthead from "../components/Masthead.astro";
 import SiteFooter from "../components/SiteFooter.astro";
 import { CHECK_REFERENCE } from "../data/check-reference.ts";
+import { SR_LABEL } from "../data/verdicts.ts";
 import {
 	CONFORMANCE_DATE,
 	CONFORMANCE_RUNS,
@@ -42,15 +43,6 @@ const rows = RUN_ORDER.map((id) => {
 	return ref;
 });
 
-/** Status text for screen readers. */
-const SR_LABEL: Record<CheckStatus, string> = {
-	PASS: "passed",
-	FAIL: "failed",
-	UNVERIFIABLE: "unverifiable",
-	SKIPPED: "skipped",
-	NOT_IMPLEMENTED: "not implemented",
-};
-
 const statuses = Object.keys(SR_LABEL) as CheckStatus[];
 const summaries = CONFORMANCE_RUNS.map((run) => {
 	const cells = Object.values(run.cells);
@@ -78,10 +70,9 @@ const description = `SEP-41 conformance of ${CONFORMANCE_RUNS.length} testnet co
 	title={title}
 	description={description}
 >
-	<a class="skip-link" href="#results">Skip to results</a>
 	<Masthead page="results" />
 
-	<main id="results" tabindex="-1">
+	<main id="main" tabindex="-1">
 		<header class="intro">
 			<p class="eyebrow">Stellar Testnet · SEP-41</p>
 			<h1>Real-token results</h1>
@@ -323,18 +314,6 @@ SPENDER_SECRET=$(stellar keys secret spender) \\
 		text-decoration-color: var(--ink);
 	}
 
-	.skip-link {
-		position: absolute;
-		inset: var(--space-3) auto auto var(--space-3);
-		z-index: 3;
-		background: var(--raised-2);
-		padding: var(--space-2) var(--space-3);
-	}
-
-	.skip-link:not(:focus) {
-		clip-path: inset(50%);
-	}
-
 	.scorecards,
 	.findings ul {
 		display: grid;
@@ -552,14 +531,6 @@ SPENDER_SECRET=$(stellar keys secret spender) \\
 
 	.matrix td a:hover {
 		background: var(--raised-2);
-	}
-
-	.sr-only {
-		position: absolute;
-		width: 1px;
-		height: 1px;
-		overflow: hidden;
-		clip-path: inset(50%);
 	}
 
 	.notes {

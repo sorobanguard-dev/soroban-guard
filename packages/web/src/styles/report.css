@@ -149,7 +149,8 @@
 	padding-block: 4px;
 }
 
-.row {
+.row,
+.row > summary {
 	display: grid;
 	grid-template-columns: 1.4rem minmax(0, 15rem) minmax(0, 1fr) auto;
 	gap: 10px;
@@ -158,8 +159,44 @@
 	font-size: 12.5px;
 }
 
-.row > * {
+.row > *,
+.row > summary > * {
 	padding-block: 7px;
+}
+
+/*
+ * The recorded report's row is a native disclosure: the summary is the
+ * row's first line and the drawer its body. The live checker's rows are
+ * plain list items, so only the details element needs the block layout.
+ */
+details.row {
+	display: block;
+}
+
+details.row > summary {
+	cursor: pointer;
+	list-style: none;
+	/* The details element already carries the row's inline padding; the
+	   summary is its first line, not a second inset. */
+	padding-inline: 0;
+	padding-block: 0;
+}
+
+details.row > summary::-webkit-details-marker {
+	display: none;
+}
+
+/* The summary's own label swaps as the drawer opens, without a script. */
+.why .when-open {
+	display: none;
+}
+
+details[open] .why .when-open {
+	display: inline;
+}
+
+details[open] .why .when-closed {
+	display: none;
 }
 
 /* Rows the checker appends animate in; the ones rendered here are
@@ -200,7 +237,8 @@
 }
 
 @media (max-width: 46rem) {
-	.row {
+	.row,
+	.row > summary {
 		grid-template-columns: 1.3rem minmax(0, 1fr) auto;
 		/* The cells carry their own vertical padding; a row gap on top of
 		   it split each check from its own result. */
