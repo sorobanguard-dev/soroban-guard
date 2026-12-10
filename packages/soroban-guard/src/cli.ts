@@ -1,18 +1,23 @@
 #!/usr/bin/env node
-import { readFileSync } from "node:fs";
+import { readFileSync, writeSync } from "node:fs";
 import { parseArgs } from "node:util";
 import { type Account, Keypair, rpc, StrKey } from "@stellar/stellar-sdk";
 import { KeypairSigner } from "@stellar/stellar-sdk/contract";
 import { createCliProgress, shortCheckId } from "./cli-progress.ts";
 import { supportsColor } from "./core/ansi.ts";
 import { TESTNET_PASSPHRASE, writeRefusalReason } from "./core/consent.ts";
-import { errorText } from "./core/error-text.ts";
+import { errorText, redactSecretSeeds } from "./core/error-text.ts";
 import { fundAccountInLedger, loadSourceAccount } from "./core/funding.ts";
 import { RPC_TIMEOUT_MS } from "./core/invoke.ts";
 import { renderJsonReport } from "./core/json-report.ts";
 import { renderMarkdownReport } from "./core/md-report.ts";
 import { renderPretty } from "./core/pretty.ts";
-import { exitCodeFor, publicRpcUrl, renderReport } from "./core/report.ts";
+import {
+	exitCodeFor,
+	publicRpcUrl,
+	redactRpcUrl,
+	renderReport,
+} from "./core/report.ts";
 import { runSuite } from "./core/runner.ts";
 import { inspectContract } from "./core/spec.ts";
 import type { CheckResult } from "./core/types.ts";
@@ -22,6 +27,32 @@ import { noteSettled } from "./sep41/write.ts";
 
 const USAGE =
 	"usage: soroban-guard <contract-id> [--rpc-url URL] [--passphrase P] [--format text|md|json] [--details] [--progress|--no-progress] [--no-color] [--allow-http] [--allow-non-testnet-write] [--version]";
+
+const HELP = `${USAGE}
+
+Run the SEP-41 conformance suite against a deployed token.
+
+Options:
+  --rpc-url URL              Soroban RPC endpoint (default: $SOROBAN_RPC_URL or Testnet)
+  --passphrase P             Network passphrase (default: $NETWORK_PASSPHRASE or Testnet)
+  --format text|md|json      Report format (default: text)
+  --details                  Every check in the interactive text report
+  --progress, --no-progress  Force or suppress progress on stderr
+  --no-color                 Disable colour
+  --allow-http               Allow a plain-HTTP RPC endpoint
+  --allow-non-testnet-write  Permit writes outside Testnet, Futurenet and standalone
+  --version, -V              Print the version
+  --help, -h                 Print this help
+
+Environment:
+  OWNER_SECRET        holder signing key; without it writes report UNVERIFIABLE
+  OWNER_ADDRESS       holder address when no secret is set
+  SPENDER_SECRET      spender signing key for delegated checks
+  SPENDER_ADDRESS     spender address when no secret is set
+  SOROBAN_RPC_URL     RPC endpoint when --rpc-url is omitted
+  NETWORK_PASSPHRASE  network identity when --passphrase is omitted
+
+Exit codes: 0 conformant, 1 finding, 2 no verdict reached.`;
 
 /**
  * The version in the manifest next to this file — `package.json` sits
@@ -43,11 +74,104 @@ function packageVersion(): string {
 	return "unknown";
 }
 
+/**
+ * Drain-safe write before exiting: console.log + process.exit can truncate
+ * piped output, because the write may still sit in userland when the
+ * process dies. The write callback fires once the bytes are flushed, so
+ * exiting there cannot cut the output short.
+ */
+async function writeAndExit(text: string): Promise<never> {
+	await new Promise<void>((resolve) => {
+		process.stdout.write(text, () => resolve());
+	});
+	process.exit(0);
+}
+
 const FORMATS = ["text", "md", "json"] as const;
 type Format = (typeof FORMATS)[number];
 
 function isFormat(value: string): value is Format {
 	return (FORMATS as readonly string[]).includes(value);
+}
+
+/**
+ * Format named on the command line, read without parseArgs.
+ *
+ * When parsing itself fails there is no parsed value to consult, but a
+ * `--format json` still decides where the error goes. The scan is
+ * deliberately simple: only the exact value json matters here, and a
+ * malformed invocation is already an error.
+ */
+function formatFromArgv(argv: readonly string[]): Format {
+	for (const [index, arg] of argv.entries()) {
+		if (arg === "--format=json") {
+			return "json";
+		}
+		if (arg === "--format" && argv[index + 1] === "json") {
+			return "json";
+		}
+	}
+	return "text";
+}
+
+/**
+ * One error path for both humans and machines. With `--format json`,
+ * stdout carries exactly one JSON document, the error object, so a
+ * consumer never has to parse prose or merge stderr with a report.
+ *
+ * The write is synchronous on purpose: `process.exit` does not wait for a
+ * buffered stream, and a long message through a pipe would be cut at the
+ * pipe buffer. `writeSync` blocks until the reader has taken the bytes.
+ */
+let redactForOutput = (text: string): string => redactSecretSeeds(text);
+
+function failWith(format: Format, message: string): never {
+	const safe = redactForOutput(message);
+	if (format === "json") {
+		writeSync(
+			1,
+			`${JSON.stringify({
+				schema: "soroban-guard/error@1",
+				error: safe,
+				exitCode: 2,
+			})}\n`,
+		);
+	} else {
+		writeSync(2, `${safe}\n`);
+	}
+	process.exit(2);
+}
+
+/** The CLI's own flag names, safe to repeat in an error. */
+const OWN_OPTIONS = new Set([
+	"--rpc-url",
+	"--passphrase",
+	"--format",
+	"--details",
+	"--progress",
+	"--no-progress",
+	"--no-color",
+	"--allow-http",
+	"--allow-non-testnet-write",
+	"--help",
+	"--version",
+	"-h",
+	"-V",
+]);
+
+/**
+ * A parse error with any unknown option stripped. The value can be a secret
+ * pasted into the wrong slot (`--S...`), and the library quotes it whole.
+ */
+function argumentError(error: unknown): string {
+	const message = errorText(error);
+	const unknown = /Unknown option '([^']+)'/.exec(message)?.[1];
+	if (unknown === undefined) {
+		return message;
+	}
+	return OWN_OPTIONS.has(unknown)
+		? `unknown option ${unknown}`
+		: "unknown option";
 }
 
 let positionals: string[];
@@ -82,42 +206,50 @@ try {
 		},
 	}));
 } catch (error) {
-	console.error(`invalid arguments: ${errorText(error)}`);
-	console.error(USAGE);
-	process.exit(2);
+	failWith(
+		formatFromArgv(process.argv.slice(2)),
+		`invalid arguments: ${argumentError(error)}\n${USAGE}`,
+	);
 }
 
 const [rawContractId, ...extraPositionals] = positionals;
 // Lenient unlike --help: every major CLI prints its version regardless of
 // what else was passed, and a version probe must not become a usage error.
 if (values.version) {
-	// Drain-safe write: console.log + process.exit can truncate piped
-	// output, because the write may still sit in userland when the process
-	// dies. The write callback fires once the bytes are flushed, so exiting
-	// there cannot cut the output short.
-	await new Promise<void>((resolve) => {
-		process.stdout.write(`${packageVersion()}\n`, () => resolve());
-	});
-	process.exit(0);
+	await writeAndExit(`${packageVersion()}\n`);
 }
+
+// Resolved before argument validation so every usage error can honour the
+// requested output format. A bad --format value itself stays plain text:
+// there is no valid format to route it through yet.
+const rawFormat = nonEmpty(values.format) ?? "text";
+if (!isFormat(rawFormat)) {
+	writeSync(2, `invalid --format (expected ${FORMATS.join(", ")})\n`);
+	process.exit(2);
+}
+const format: Format = rawFormat;
+
+function fail(message: string): never {
+	return failWith(format, message);
+}
+
 // Any positional alongside --help is a usage error, not a help request,
 // so `--help extra-garbage` exits 2 with usage like any stray argument.
 if (extraPositionals.length > 0 || (values.help && positionals.length > 0)) {
-	console.error(USAGE);
-	process.exit(2);
+	fail(USAGE);
 }
 if (values.help) {
-	console.log(USAGE);
-	process.exit(0);
+	await writeAndExit(`${HELP}\n`);
 }
+
 const contractId = nonEmpty(rawContractId);
 if (!contractId) {
-	console.error(USAGE);
-	process.exit(2);
+	fail(USAGE);
 }
 if (!StrKey.isValidContract(contractId)) {
-	console.error(`invalid contract ID: ${contractId}`);
-	process.exit(2);
+	fail(
+		"invalid contract ID: expected a 56-character contract address starting with C",
+	);
 }
 
 /**
@@ -145,8 +277,9 @@ function resolveRole(
 	const declared = nonEmpty(process.env[`${role}_ADDRESS`]);
 	const secret = nonEmpty(process.env[`${role}_SECRET`]);
 	if (declared !== undefined && !StrKey.isValidEd25519PublicKey(declared)) {
-		console.error(`invalid ${role}_ADDRESS: ${declared}`);
-		process.exit(2);
+		fail(
+			`invalid ${role}_ADDRESS: expected a public account address starting with G`,
+		);
 	}
 	if (secret === undefined) {
 		return {
@@ -159,15 +292,13 @@ function resolveRole(
 		keypair = Keypair.fromSecret(secret);
 	} catch {
 		// Never echo the value — it is a private key.
-		console.error(`invalid ${role}_SECRET: not a valid S... secret key`);
-		process.exit(2);
+		fail(`invalid ${role}_SECRET: not a valid S... secret key`);
 	}
 	const address = keypair.publicKey();
 	if (declared !== undefined && declared !== address) {
-		console.error(
+		fail(
 			`${role}_SECRET is the key for ${address}, but ${role}_ADDRESS is ${declared}`,
 		);
-		process.exit(2);
 	}
 	return {
 		address,
@@ -196,8 +327,7 @@ function resolvePassphrase(value: string | undefined): string {
 		return TESTNET_PASSPHRASE;
 	}
 	if (value.trim() === "") {
-		console.error("passphrase must not be blank");
-		process.exit(2);
+		fail("passphrase must not be blank");
 	}
 	if (value !== value.trim()) {
 		console.error("warning: passphrase has surrounding whitespace");
@@ -205,30 +335,42 @@ function resolvePassphrase(value: string | undefined): string {
 	return value;
 }
 
-const rawFormat = nonEmpty(values.format) ?? "text";
-if (!isFormat(rawFormat)) {
+// --details means "show every check in the interactive text report"; the md
+// and json renderers always carry every result, so say so once rather than
+// let the flag look like it changed something.
+if (values.details === true && format !== "text") {
 	console.error(
-		`invalid --format: ${rawFormat} (expected ${FORMATS.join(", ")})`,
+		`note: --details applies only to the text report; ignored with --format ${format}`,
 	);
-	process.exit(2);
 }
-const format: Format = rawFormat;
 
 const rpcUrl = (
 	nonEmpty(values["rpc-url"]) ??
 	nonEmpty(process.env.SOROBAN_RPC_URL) ??
 	"https://soroban-testnet.stellar.org"
 ).replace(/\/+$/, "");
+let parsedRpc: URL;
 try {
-	new URL(rpcUrl);
+	parsedRpc = new URL(rpcUrl);
 } catch {
-	console.error(`invalid RPC URL: ${rpcUrl}`);
-	process.exit(2);
+	// Never echo the value: an RPC URL can carry a key in its userinfo,
+	// path or query, and this message reaches both stdout and logs.
+	fail(
+		"invalid RPC URL: expected an absolute URL, for example https://soroban-testnet.stellar.org",
+	);
+}
+if (parsedRpc.username !== "" || parsedRpc.password !== "") {
+	fail(
+		"invalid RPC URL: credentials in the URL are not supported; use an endpoint without userinfo",
+	);
 }
 // Redacted once, at the boundary: everything downstream (md committed to
 // git, json travelling through CI artifacts) must only ever see the safe
 // form, never the raw URL with its embedded keys.
 const reportedRpcUrl = publicRpcUrl(rpcUrl);
+// The SDK quotes the endpoint in its own errors, so every message leaving
+// the process passes through the same redaction as the persisted report.
+redactForOutput = (text) => redactSecretSeeds(redactRpcUrl(text, rpcUrl));
 const networkPassphrase = resolvePassphrase(
 	values.passphrase ?? process.env.NETWORK_PASSPHRASE,
 );
@@ -237,6 +379,24 @@ const parties = {
 	owner: resolveRole("OWNER", networkPassphrase),
 	spender: resolveRole("SPENDER", networkPassphrase),
 };
+
+// One line so a reader knows what the run can establish before the checks
+// start: without a signer every write is UNVERIFIABLE by construction.
+if (
+	values["no-progress"] !== true &&
+	(process.stderr.isTTY === true || values.progress === true)
+) {
+	const ownerSigns = parties.owner.signer !== undefined;
+	const spenderSigns = parties.spender.signer !== undefined;
+	const mode = ownerSigns
+		? spenderSigns
+			? "signed run: holder and spender keys"
+			: "signed run: holder key"
+		: spenderSigns
+			? "signed run: spender key"
+			: "read-only run: no signing keys; writes report UNVERIFIABLE";
+	console.error(mode);
+}
 
 /**
  * One render path for every output site — the early exits and the full run.
@@ -249,11 +409,29 @@ const ranAt = new Date().toISOString();
 // Rebound as a non-optional local: the `process.exit` above proves it is
 // set, but that narrowing does not follow a `const` into a function body.
 const target: string = contractId;
+/**
+ * Redact the endpoint from a result on its way to any renderer: a check's
+ * actual/expected prose and its error evidence can quote an SDK message
+ * that names the RPC URL.
+ */
+function redactResult(result: CheckResult): CheckResult {
+	const { error } = result.evidence;
+	return {
+		...result,
+		actual: redactForOutput(result.actual),
+		expected: redactForOutput(result.expected),
+		evidence:
+			error === undefined
+				? result.evidence
+				: { ...result.evidence, error: redactForOutput(error) },
+	};
+}
+
 function render(results: readonly CheckResult[]): string {
 	const common = {
 		standard: sep41Suite.standard,
 		contractId: target,
-		results,
+		results: results.map(redactResult),
 	};
 	if (format === "json") {
 		return renderJsonReport({
@@ -278,7 +456,9 @@ function render(results: readonly CheckResult[]): string {
 	return renderPretty({
 		...common,
 		color: supportsColor(process.stdout),
-		width: process.stdout.columns ?? 100,
+		// `columns` is 0 on some redirected/TTY-less descriptors; `??` would
+		// keep it and wrap at zero.
+		width: process.stdout.columns || 100,
 		...(values.details === true
 			? {}
 			: {
@@ -302,8 +482,7 @@ const refusal = writeRefusalReason({
 	override: values["allow-non-testnet-write"] === true,
 });
 if (refusal !== null) {
-	console.error(refusal);
-	process.exit(2);
+	fail(refusal);
 }
 
 const terminal = process.stderr.isTTY === true;
@@ -342,7 +521,7 @@ async function assess(): Promise<CheckResult[]> {
 		const inspected = await inspectContract(server, target);
 		if (inspected.kind === "missing") {
 			progress?.stop();
-			console.error(`no contract found at ${target}`);
+			fail(`no contract found at ${target}`);
 			return [];
 		}
 		specFunctions = inspected.kind === "wasm" ? inspected.functions : null;
@@ -372,7 +551,7 @@ async function assess(): Promise<CheckResult[]> {
 		source = await loadSourceAccount(server, parties.owner.address);
 	} catch (error) {
 		progress?.stop();
-		console.error(`cannot prepare run: ${errorText(error)}`);
+		fail(`cannot prepare run: ${errorText(error)}`);
 		return [];
 	}
 	const ctx: Sep41Context = {

@@ -141,8 +141,19 @@ describe("writeRefusalReason", () => {
 
 	it("names both halves so the operator can tell which to fix", () => {
 		const refusal = reason({ rpcHostname: MAINNET_RPC });
-		expect(refusal).toContain(TESTNET_PASSPHRASE);
+		expect(refusal).toContain("Testnet");
+		expect(refusal).toContain("Mainnet");
 		expect(refusal).toContain(MAINNET_RPC);
+	});
+
+	it("describes an unknown passphrase instead of quoting it", () => {
+		const refusal = reason({
+			passphrase: "Some Private Network ; 2026",
+			rpcHostname: MAINNET_RPC,
+			override: true,
+		});
+		expect(refusal).toContain("unrecognised network passphrase");
+		expect(refusal).not.toContain("Some Private Network");
 	});
 });
 
