@@ -116,8 +116,7 @@ export function blocks(markdown: string): Block[] {
 		items = null;
 	};
 
-	for (let index = 0; index < lines.length; index += 1) {
-		const line = lines[index];
+	for (const [index, line] of lines.entries()) {
 		if (line.startsWith("- ")) {
 			flushParagraph();
 			flushItem();

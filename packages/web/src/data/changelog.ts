@@ -21,21 +21,25 @@ export function parseChangelog(markdown: string): Release[] {
 
 	// The first chunk is the title and preamble.
 	for (const chunk of chunks.slice(1)) {
-		const [heading, ...rest] = chunk.split("\n");
+		const [heading = "", ...rest] = chunk.split("\n");
 		const match = RELEASE_HEADING.exec(heading);
 		if (match === null) {
 			throw new Error(`CHANGELOG.md: unreadable release heading: ${heading}`);
 		}
-		const [summaryText, ...sectionTexts] = rest.join("\n").split(/^### /m);
+		const version = match[1];
+		if (version === undefined) {
+			throw new Error(`CHANGELOG.md: unreadable release heading: ${heading}`);
+		}
+		const [summaryText = "", ...sectionTexts] = rest.join("\n").split(/^### /m);
 		const sections = sectionTexts.map((text) => {
-			const [title, ...body] = text.split("\n");
+			const [title = "", ...body] = text.split("\n");
 			return { title: title.trim(), blocks: blocks(body.join("\n")) };
 		});
 		const summary = blocks(summaryText);
 		if (summary.length === 0 && sections.length === 0) {
 			continue;
 		}
-		releases.push({ version: match[1], date: match[2], summary, sections });
+		releases.push({ version, date: match[2], summary, sections });
 	}
 	return releases;
 }

@@ -15,6 +15,23 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # Workflow files are code too. actionlint catches bad expressions,
+  # unknown contexts and shell mistakes in `run:` blocks before a push
+  # depends on them; the action also runs shellcheck over inline scripts
+  # (and installs it when the runner has none).
+  actionlint:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: raven-actions/actionlint@b2c081142d48083ced1b35912160cab58b91b816 # v2.3.0
+        with:
+          version: 1.7.12
+          # No Python in these workflows; skip the pyflakes install.
+          pyflakes: false
+
   verify:
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -30,7 +47,7 @@ jobs:
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: 24
+          node-version-file: .nvmrc
           cache: pnpm
       # --ignore-scripts: dependency lifecycle hooks are the main path for a
       # compromised package to execute in CI. Nothing here needs them —
@@ -39,6 +56,9 @@ jobs:
       - run: pnpm typecheck
       - run: pnpm check:ci
       - run: pnpm test
+      # The site is a workspace package too; a broken Astro build must fail
+      # here rather than at deploy time.
+      - run: pnpm --filter @soroban-guard/web build
 
   # A clone runs the TypeScript sources; npm users run the compiled
   # `dist/`, from inside node_modules where Node does not strip types. The
@@ -54,7 +74,7 @@ jobs:
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: 24
+          node-version-file: .nvmrc
           cache: pnpm
       - run: pnpm install --frozen-lockfile --ignore-scripts
       # `pack` runs this package's own prepack (README staging + build);
@@ -89,11 +109,13 @@ jobs:
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           AUTHOR_ASSOCIATION: ${{ github.event.pull_request.author_association }}
         run: |
-          changed="$(git diff --name-only "$(git merge-base "$BASE_SHA" "$HEAD_SHA")" "$HEAD_SHA")"
+          base="$(git merge-base "$BASE_SHA" "$HEAD_SHA")"
+          changed="$(git diff --name-only "$base" "$HEAD_SHA")"
           # Tests count only where CONTRIBUTING puts them: a *.test.ts dropped
           # into src/ is not a test layer, and must not satisfy the gate.
           sources="$(printf '%s\n' "$changed" | grep -E '^packages/[^/]+/(src|scripts)/' || true)"
-          tests="$(printf '%s\n' "$changed" | grep -E '^packages/[^/]+/tests/' || true)"
+          # A deleted test pins nothing: it must not count as a test change.
+          tests="$(git diff --name-only --diff-filter=d "$base" "$HEAD_SHA" | grep -E '^packages/[^/]+/tests/' || true)"
           if [ -z "$sources" ] || [ -n "$tests" ]; then
             exit 0
           fi
@@ -107,3 +129,23 @@ jobs:
               exit 1
               ;;
           esac
+
+  # The weekly audit asks whether anything installed has an advisory; this
+  # asks it on every pull request, before the change merges.
+  dependency-audit:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile --ignore-scripts
+      # Production dependencies only, as in the weekly audit: a dev-only
+      # advisory cannot reach a consumer of this tool.
+      - run: pnpm audit --prod

@@ -11,7 +11,8 @@
 		"build": "astro build",
 		"preview": "astro preview",
 		"typecheck": "astro sync && tsc --noEmit",
-		"test": "vitest run tests"
+		"test": "vitest run tests",
+		"test:coverage": "vitest run tests --coverage"
 	},
 	"dependencies": {
 		"@stellar/freighter-api": "6.0.1",
@@ -19,6 +20,8 @@
 		"soroban-guard": "workspace:*"
 	},
 	"devDependencies": {
+		"@types/node": "24.13.4",
+		"@vitest/coverage-v8": "5.1.2",
 		"astro": "7.4.7",
 		"typescript": "7.0.2",
 		"vitest": "5.1.2"

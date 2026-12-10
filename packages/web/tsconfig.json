@@ -1,8 +1,24 @@
 {
-	"extends": "astro/tsconfigs/strict",
+	"extends": "../../tsconfig.base.json",
 	"compilerOptions": {
+		// Astro owns the build: Vite resolves and transforms the sources, so
+		// the NodeNext settings from the repo base do not apply here.
+		"module": "ESNext",
+		"moduleResolution": "Bundler",
+		// Vite keeps the `.ts` specifiers it resolves; rewriting them is a
+		// NodeNext emit concern, and the base's setting rejects the package
+		// imports the site uses.
+		"rewriteRelativeImportExtensions": false,
+		"jsx": "preserve",
+		"jsxImportSource": "astro",
+		"lib": ["ES2023", "DOM", "DOM.Iterable"],
+		"noEmit": true,
+		"allowJs": true,
+		"resolveJsonModule": true,
+		"isolatedModules": true,
+		"esModuleInterop": true,
+		"forceConsistentCasingInFileNames": true,
 		"types": ["astro/client"],
-		"allowImportingTsExtensions": true,
 		"paths": {
 			"soroban-guard/*": ["../soroban-guard/*"]
 		}

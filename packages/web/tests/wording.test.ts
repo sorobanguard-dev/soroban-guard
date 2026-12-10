@@ -24,7 +24,7 @@ const MESSAGES = [
 							/["`]([^"`]*(?:OWNER|SPENDER)_(?:SECRET|ADDRESS)[^"`]*)["`]/g,
 						),
 					]
-						.map((match) => match[1])
+						.flatMap((match) => (match[1] === undefined ? [] : [match[1]]))
 						// A hint is a sentence; a bare `SPENDER_SECRET` is a code
 						// comment naming the variable, which no visitor sees.
 						.filter((text) => text.includes(" "))
