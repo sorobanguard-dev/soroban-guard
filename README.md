@@ -151,11 +151,11 @@ rather than depending on `approve` having run first, so each check can be
 run alone:
 
 ```sh
-OWNER_SECRET=$(stellar keys secret owner) \
-SPENDER_SECRET=$(stellar keys secret spender) \
-  npx soroban-guard <contract-id> \
+(owner=$(stellar keys secret owner) &&
+spender=$(stellar keys secret spender) &&
+OWNER_SECRET=$owner SPENDER_SECRET=$spender npx soroban-guard <contract-id> \
   --rpc-url https://soroban-testnet.stellar.org \
-  --passphrase 'Test SDF Network ; September 2015'
+  --passphrase 'Test SDF Network ; September 2015')
 ```
 
 Each secret settles its own address, so `*_ADDRESS` is redundant alongside
@@ -221,7 +221,7 @@ to a keyed run.
 | Code | Meaning |
 | ---- | ------- |
 | `0`  | every required member assessed and conformant |
-| `1`  | a verified violation |
+| `1`  | a verified violation, or a required member the contract does not implement |
 | `2`  | unknown — the run failed, or members went unassessed |
 
 `0` requires a conclusive run, which typically needs both keys and a holder

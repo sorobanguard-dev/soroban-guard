@@ -109,12 +109,12 @@ function code(text: string): string {
  * only by being one copy. Whichever way the exit code moves, this
  * sentence moves with it.
  *
- * Deliberately not a score. A count like "10 of 11 passed" reads as a near
- * pass and invites a reader to cite the contract as conformant when a
- * required member was never exercised — the same overclaim every check
- * avoids by reporting UNVERIFIABLE instead of guessing. The arithmetic
- * still follows the verdict, so it is available without being mistaken for
- * the conclusion.
+ * The pass count is not a score. "10 of 11 passed" reads as a near pass and
+ * invites a reader to cite the contract as conformant when a required
+ * member was never exercised — the same overclaim every check avoids by
+ * reporting UNVERIFIABLE instead of guessing. It is counted against every
+ * row and follows the verdict, so the arithmetic is available without being
+ * mistaken for the conclusion.
  */
 function summarize(results: readonly CheckResult[]): string {
 	if (results.length === 0) {
@@ -155,7 +155,7 @@ function summarize(results: readonly CheckResult[]): string {
 			if (passed === 0) {
 				return `Conformant — no required clause was violated, but no check was exercised either. Exit code 0.`;
 			}
-			return `Conformant — all ${passed} checks were exercised and held. Exit code 0.`;
+			return `Conformant — no required clause was violated; ${passed} of ${total} checks passed. Exit code 0.`;
 		}
 	}
 }
@@ -181,6 +181,15 @@ function evidenceLines(result: CheckResult): readonly string[] {
 	if (evidence.ledger !== undefined) {
 		parts.push(`ledger: ${evidence.ledger}`);
 	}
+	if (evidence.confirmTxHash !== undefined && evidence.confirmTxHash !== "") {
+		parts.push(`confirm tx: ${code(evidence.confirmTxHash)}`);
+	}
+	if (evidence.confirmLedger !== undefined) {
+		parts.push(`confirm ledger: ${evidence.confirmLedger}`);
+	}
+	if (evidence.confirmAfter !== undefined) {
+		parts.push(`confirm after: ${code(JSON.stringify(evidence.confirmAfter))}`);
+	}
 	if (evidence.error !== undefined) {
 		// A list item, not a table: a code span shows a backslash literally, so
 		// escaping `|` here would print `\|` in place of every pipe.
@@ -203,11 +212,12 @@ export function renderMarkdownReport(input: MarkdownReportInput): string {
 		"",
 	];
 
-	// The headline states a conclusion, not arithmetic. "10 of 11 passed"
-	// is true and reads as near-perfect, which is exactly the overclaim a
-	// reviewer would quote as "SEP-41 conformant" when one required member
-	// was never exercised. So the three outcomes are named, and they match
-	// exitCodeFor exactly — the document and the exit code cannot disagree.
+	// The headline leads with the verdict and counts passes against every
+	// row. "10 of 11 passed" is true and reads as near-perfect, which is
+	// exactly the overclaim a reviewer would quote as "SEP-41 conformant"
+	// when one required member was never exercised. The three outcomes are
+	// named, and they match exitCodeFor exactly — the document and the exit
+	// code cannot disagree.
 	lines.push(`**${summarize(input.results)}**`, "");
 
 	lines.push("## Verdicts", "");

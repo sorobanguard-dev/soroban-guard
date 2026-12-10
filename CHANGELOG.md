@@ -19,6 +19,16 @@ log, not here.
 
 - Interactive CLI reports open with the verdict and show findings, unassessed
   checks, or evidence highlights. Use `--details` to see every check.
+- `approve` confirms with a second approval from any starting allowance, and
+  keeps the first approval's receipt alongside the confirmation's on every
+  outcome (`confirmTxHash`, `confirmLedger`, `confirmAfter`).
+
+### Fixed
+
+- `burn_from` reports UNVERIFIABLE when the spender is the asset issuer,
+  whose `i64::MAX` balance cannot show the burn left it untouched.
+- Markdown reports count passing checks against every row instead of
+  claiming all checks held.
 
 ## [0.5.2] — 2026-12-01
 

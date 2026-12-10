@@ -135,6 +135,12 @@ export const burnFromCheck = {
 				elapsed(),
 			);
 		}
+		if (beforeSpender.amount === ISSUER_SENTINEL_BALANCE) {
+			return unverifiable(
+				"spender is the asset issuer (balance reads i64::MAX); its balance does not move with a burn, so the untouched-spender assertion proves nothing — point SPENDER_SECRET at a non-issuer account",
+				elapsed(),
+			);
+		}
 
 		// Setup: something must be allowed before it can be consumed.
 		const seeded = await readAllowance(ctx, owner.address, spender.address);

@@ -46,6 +46,87 @@ describe("approveCheck", () => {
 		expect(submit.mock.calls[0]?.[1]?.args).toHaveLength(4);
 	});
 
+	// A non-zero starting allowance must not skip the confirmation: a
+	// contract that always sets 1 would otherwise PASS after one approval.
+	it("confirms even when the allowance did not start at zero", async () => {
+		const submit = stubSubmit(APPLIED);
+		const result = await approveCheck.run(
+			writeCtx(
+				sequencedServer([okResponse(5n), okResponse(1n), okResponse(2n)]),
+			),
+		);
+		expect(result.status).toBe("PASS");
+		expect(submit).toHaveBeenCalledTimes(2);
+	});
+
+	it("FAILs a contract that always sets the first amount", async () => {
+		stubSubmit(APPLIED);
+		const result = await approveCheck.run(
+			writeCtx(
+				sequencedServer([okResponse(5n), okResponse(1n), okResponse(1n)]),
+			),
+		);
+		expect(result.status).toBe("FAIL");
+		expect(result.actual).toContain("did not change the allowance");
+	});
+
+	// Starting at the amount itself must still confirm: an ignored approve
+	// leaves 1, which only the second step can tell from a correct one.
+	it("confirms when the allowance already equals the approved amount", async () => {
+		const submit = stubSubmit(APPLIED);
+		const result = await approveCheck.run(
+			writeCtx(
+				sequencedServer([okResponse(1n), okResponse(1n), okResponse(2n)]),
+			),
+		);
+		expect(result.status).toBe("PASS");
+		expect(submit).toHaveBeenCalledTimes(2);
+	});
+
+	it("keeps the first receipt when the confirmation times out", async () => {
+		vi.spyOn(invoke, "submitWrite")
+			.mockResolvedValueOnce(APPLIED)
+			.mockResolvedValueOnce({ kind: "timeout", txHash: "second" });
+		const result = await approveCheck.run(
+			writeCtx(sequencedServer([okResponse(0n), okResponse(1n)])),
+		);
+		expect(result.status).toBe("UNVERIFIABLE");
+		expect(result.evidence.txHash).toBe("abc123");
+		expect(result.evidence.after).toEqual({ allowance: "1" });
+		expect(result.evidence.confirmTxHash).toBe("second");
+	});
+
+	it("keeps the first receipt when the confirmation cannot be submitted", async () => {
+		vi.spyOn(invoke, "submitWrite")
+			.mockResolvedValueOnce(APPLIED)
+			.mockRejectedValueOnce(new Error("stale simulation; nothing was sent"));
+		const result = await approveCheck.run(
+			writeCtx(sequencedServer([okResponse(0n), okResponse(1n)])),
+		);
+		expect(result.status).toBe("UNVERIFIABLE");
+		expect(result.evidence.txHash).toBe("abc123");
+		expect(result.evidence.after).toEqual({ allowance: "1" });
+		expect(result.evidence.error).toContain("nothing was sent");
+		expect(result.evidence.confirmTxHash).toBeUndefined();
+	});
+
+	it("attributes each approval's state and transaction to itself", async () => {
+		vi.spyOn(invoke, "submitWrite")
+			.mockResolvedValueOnce({ kind: "applied", txHash: "first", ledger: 10 })
+			.mockResolvedValueOnce({ kind: "applied", txHash: "second", ledger: 11 });
+		const result = await approveCheck.run(
+			writeCtx(
+				sequencedServer([okResponse(0n), okResponse(1n), okResponse(2n)]),
+			),
+		);
+		expect(result.status).toBe("PASS");
+		expect(result.evidence.txHash).toBe("first");
+		expect(result.evidence.after).toEqual({ allowance: "1" });
+		expect(result.evidence.confirmTxHash).toBe("second");
+		expect(result.evidence.confirmLedger).toBe(11);
+		expect(result.evidence.confirmAfter).toEqual({ allowance: "2" });
+	});
+
 	// Both of approve's submissions can die on the ledger, and each has its
 	// own branch. A ledger failure is not the contract refusing, so neither
 	// may reach a verdict — but only the second is reachable once the first

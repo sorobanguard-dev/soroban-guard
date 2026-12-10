@@ -24,9 +24,9 @@ Steps:
 4. Run the guard with both secrets set.
 
 ```sh
-OWNER_SECRET=$(stellar keys secret owner) \
-SPENDER_SECRET=$(stellar keys secret spender) \
-  node packages/soroban-guard/src/cli.ts <contract-id>
+(owner=$(stellar keys secret owner) &&
+spender=$(stellar keys secret spender) &&
+OWNER_SECRET=$owner SPENDER_SECRET=$spender node packages/soroban-guard/src/cli.ts <contract-id>)
 ```
 
 One caveat worth knowing before you try: `transfer_from-unauthorized`

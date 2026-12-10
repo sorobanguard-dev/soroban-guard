@@ -52,6 +52,18 @@ describe("forBrowser", () => {
 		);
 	});
 
+	// A counterparty typed into the page cannot sign, so an issuer spender
+	// in burn_from is only fixable from the CLI.
+	it("sends an issuer spender to the CLI, not to the counterparty field", () => {
+		const hint = forBrowser(
+			"spender is the asset issuer (balance reads i64::MAX); its balance does not move with a burn, so the untouched-spender assertion proves nothing — point SPENDER_SECRET at a non-issuer account",
+		);
+		expect(hint).toContain(
+			"use the CLI with a spender key for an account that is not the issuer",
+		);
+		expect(hint).not.toContain("counterparty");
+	});
+
 	it("leaves text without CLI settings alone", () => {
 		expect(forBrowser("allowance is 2 after approving 2 over 1")).toBe(
 			"allowance is 2 after approving 2 over 1",

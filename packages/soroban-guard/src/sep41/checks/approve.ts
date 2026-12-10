@@ -48,17 +48,6 @@ import {
 const APPROVE_AMOUNT = 1n;
 
 /**
- * The amount of a second, confirming approval.
- *
- * Needed only when the allowance starts at zero, where overwrite and
- * accumulate agree — `0 + 1` and `1` are the same number, so one approval
- * cannot tell a conformant contract from one that adds. Approving again
- * with a different amount separates them: overwriting lands exactly here,
- * accumulating lands on the sum.
- */
-const CONFIRM_AMOUNT = 2n;
-
-/**
  * How far ahead to set the expiration. Far enough that the approval is
  * unambiguously live when the contract evaluates it, short enough that a
  * forgotten allowance lapses on its own — roughly a day at 5s ledgers.
@@ -193,17 +182,6 @@ export const approveCheck = {
 			);
 		}
 
-		// Nothing to observe: a contract whose approve writes nothing leaves
-		// the allowance at the value it already held, and the assertion below
-		// cannot tell that apart from one that set it correctly. Same vacuity
-		// as asserting a zero balance on a generated probe.
-		if (before.amount === APPROVE_AMOUNT) {
-			return unverifiable(
-				`the allowance is already ${APPROVE_AMOUNT}, so setting it to ${APPROVE_AMOUNT} would change nothing observable; run against a pair with a different or absent allowance`,
-				elapsed(),
-			);
-		}
-
 		const submitted = await submitApproval(ctx, APPROVE_AMOUNT, before.ledger);
 		if (submitted.kind === "timeout") {
 			return {
@@ -324,23 +302,30 @@ export const approveCheck = {
 				durationMs: elapsed(),
 			};
 		}
-		if (before.amount !== 0n) {
+		// Confirm it: one approval proves only that the allowance ended at
+		// the approved amount. A contract that ignores approve and leaves a
+		// pre-existing allowance of the same value, or one that accumulates,
+		// looks identical so far. A second approval of a different amount
+		// separates all three: overwriting lands exactly on it, accumulating
+		// lands on the sum, and ignoring it leaves the previous value.
+		const confirmAmount = after.amount + 1n;
+		// The first approval has already changed the allowance, so a failure
+		// to submit the confirmation keeps its receipt rather than letting the
+		// runner record an error with no evidence.
+		let confirmed: Awaited<ReturnType<typeof submitApproval>>;
+		try {
+			confirmed = await submitApproval(ctx, confirmAmount, after.ledger);
+		} catch (error) {
 			return {
 				...approveMeta,
-				status: "PASS",
+				status: "UNVERIFIABLE",
 				expected: EXPECTED,
-				actual: `allowance is ${after.amount} after approving ${APPROVE_AMOUNT}`,
-				evidence: settled,
+				actual:
+					"the first approval applied, but the confirming approval could not be submitted",
+				evidence: { ...settled, error: errorText(error) },
 				durationMs: elapsed(),
 			};
 		}
-
-		// Confirm it: starting from zero, overwrite and accumulate agree —
-		// `0 + 1` and `1` are the same number — so the first approval proves
-		// nothing on its own. A second approval of a different amount
-		// separates them: overwriting lands exactly on it, accumulating
-		// lands on the sum.
-		const confirmed = await submitApproval(ctx, CONFIRM_AMOUNT, after.ledger);
 		if (confirmed.kind === "timeout") {
 			return {
 				...approveMeta,
@@ -350,7 +335,12 @@ export const approveCheck = {
 					confirmed.txHash === ""
 						? "stopped waiting, and no transaction hash was observed; the confirming approval may still apply"
 						: `stopped waiting on ${confirmed.txHash}; the confirming approval may still apply`,
-				evidence: confirmed.txHash === "" ? {} : { txHash: confirmed.txHash },
+				evidence: {
+					...settled,
+					...(confirmed.txHash === ""
+						? {}
+						: { confirmTxHash: confirmed.txHash }),
+				},
 				durationMs: elapsed(),
 			};
 		}
@@ -358,7 +348,7 @@ export const approveCheck = {
 			return unverifiable(
 				"archived state must be restored before this call can execute",
 				elapsed(),
-				confirmed.diagnostics,
+				{ ...settled, error: confirmed.diagnostics },
 			);
 		}
 		if (confirmed.kind === "rejected") {
@@ -367,13 +357,14 @@ export const approveCheck = {
 			// a FAIL here would accuse it of a refusal it never made.
 			if (confirmed.settled) {
 				return unverifiable(SETTLED_FAILURE_ACTUAL, elapsed(), {
+					...settled,
 					error: confirmed.diagnostics,
 					...(confirmed.txHash === undefined
 						? {}
-						: { txHash: confirmed.txHash }),
+						: { confirmTxHash: confirmed.txHash }),
 					...(confirmed.ledger === undefined
 						? {}
-						: { ledger: confirmed.ledger }),
+						: { confirmLedger: confirmed.ledger }),
 				});
 			}
 			const standing = classifyStanding(confirmed);
@@ -381,7 +372,7 @@ export const approveCheck = {
 				return unverifiable(
 					"the confirming approval was refused by the asset's own trustline policy, not by a defect in the contract",
 					elapsed(),
-					confirmed.diagnostics,
+					{ ...settled, error: confirmed.diagnostics },
 				);
 			}
 			return {
@@ -389,7 +380,7 @@ export const approveCheck = {
 				status: "FAIL",
 				expected: EXPECTED,
 				actual: "a confirming approval signed by the holder was refused",
-				evidence: { error: confirmed.diagnostics },
+				evidence: { ...settled, error: confirmed.diagnostics },
 				durationMs: elapsed(),
 			};
 		}
@@ -405,7 +396,9 @@ export const approveCheck = {
 				actual:
 					"confirming approval applied, but reading the allowance afterwards failed",
 				evidence: {
-					...writeEvidence(confirmed, { allowance: after.amount }),
+					...settled,
+					confirmTxHash: confirmed.txHash,
+					confirmLedger: confirmed.ledger,
 					error: errorText(error),
 				},
 				durationMs: elapsed(),
@@ -417,13 +410,12 @@ export const approveCheck = {
 				status: "FAIL",
 				expected: EXPECTED,
 				actual: `confirming approval applied, then ${final.detail}`,
-				evidence:
-					final.error === ""
-						? writeEvidence(confirmed, { allowance: after.amount })
-						: {
-								...writeEvidence(confirmed, { allowance: after.amount }),
-								error: final.error,
-							},
+				evidence: {
+					...settled,
+					confirmTxHash: confirmed.txHash,
+					confirmLedger: confirmed.ledger,
+					...(final.error === "" ? {} : { error: final.error }),
+				},
 				durationMs: elapsed(),
 			};
 		}
@@ -434,24 +426,33 @@ export const approveCheck = {
 				expected: EXPECTED,
 				actual:
 					"confirming approval applied but the allowance was unreadable afterwards",
-				evidence: writeEvidence(confirmed, { allowance: after.amount }),
+				evidence: {
+					...settled,
+					confirmTxHash: confirmed.txHash,
+					confirmLedger: confirmed.ledger,
+				},
 				durationMs: elapsed(),
 			};
 		}
+		// Each approval keeps its own observation: `settled` names the first
+		// transaction with its before/after, and the confirmation adds the
+		// second's hash, ledger and resulting allowance. Patching one field
+		// of the first's evidence would attribute two transactions to one.
 		const confirmedSettled = {
 			...settled,
-			after: { allowance: final.amount.toString() },
 			confirmTxHash: confirmed.txHash,
+			confirmLedger: confirmed.ledger,
+			confirmAfter: { allowance: final.amount.toString() },
 		};
 		return {
 			...approveMeta,
-			status: final.amount === CONFIRM_AMOUNT ? "PASS" : "FAIL",
+			status: final.amount === confirmAmount ? "PASS" : "FAIL",
 			expected: EXPECTED,
 			actual:
-				final.amount === CONFIRM_AMOUNT
-					? `allowance is ${final.amount} after approving ${CONFIRM_AMOUNT} over ${after.amount}`
-					: `allowance is ${final.amount} after approving ${CONFIRM_AMOUNT} over ${after.amount}${
-							final.amount === after.amount + CONFIRM_AMOUNT
+				final.amount === confirmAmount
+					? `allowance is ${final.amount} after approving ${confirmAmount} over ${after.amount}`
+					: `allowance is ${final.amount} after approving ${confirmAmount} over ${after.amount}${
+							final.amount === after.amount + confirmAmount
 								? "; the approval was added to the previous allowance rather than replacing it"
 								: final.amount === after.amount
 									? "; the confirming approval did not change the allowance"
