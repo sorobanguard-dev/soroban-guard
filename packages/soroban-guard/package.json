@@ -41,7 +41,8 @@
 		"test": "vitest run tests/unit",
 		"test:coverage": "vitest run tests/unit --coverage",
 		"test:live": "vitest run tests/live",
-		"test:watch": "vitest"
+		"test:watch": "vitest",
+		"readme:images": "node scripts/readme-images.ts"
 	},
 	"dependencies": {
 		"@stellar/stellar-sdk": "17.5.0"
