@@ -170,10 +170,12 @@ compete for transaction sequence numbers and change the balances or
 allowances another run is measuring. For parallel runs, use a separate
 funded holder and spender for each run.
 
-Use a spender that holds no allowance yet. `transfer_from-unauthorized`
-needs that absence as its premise: with an allowance in place it has
-nothing to violate, so it reports UNVERIFIABLE rather than guess, and a
-second run against the same pair assesses less than the first. A fresh
+Use a spender that holds no allowance. `transfer_from-unauthorized` needs
+that absence as its premise: with an allowance in place it has nothing to
+violate, so it reports UNVERIFIABLE rather than guess. A complete run
+leaves the allowance at 0 (`burn_from` spends the last unit, and the
+short grant from `transfer_from-expired` has lapsed), so the same pair can
+run again. Only a run that stopped partway can leave an allowance behind. A fresh
 spender restores full coverage. A fresh spender needs the same setup as
 any other: funding, a trustline if the token is a classic Stellar asset,
 and its signing key in

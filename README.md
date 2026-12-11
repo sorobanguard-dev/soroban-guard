@@ -48,7 +48,7 @@ OWNER_SECRET= SPENDER_SECRET= OWNER_ADDRESS= SPENDER_ADDRESS= \
   --passphrase 'Test SDF Network ; September 2015'
 ```
 
-Without keys or addresses it can only read the name, symbol and decimals. The other checks show `?`, and an incomplete run with no finding exits `2`. To check the writes, give it two funded Testnet accounts, a holder and a spender:
+Without keys or addresses it reads the name, symbol and decimals, and checks balance and allowance on generated addresses. Those usually hold nothing, and a zero proves nothing, so they show `?` along with the write checks. An incomplete run with no finding exits `2`. To check the writes, give it two funded Testnet accounts, a holder and a spender:
 
 ```sh
 (owner=$(stellar keys secret owner) &&
