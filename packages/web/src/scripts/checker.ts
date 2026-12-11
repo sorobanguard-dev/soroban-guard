@@ -259,7 +259,7 @@ function showCleanup(cleanup: Cleanup): void {
 				: "";
 		return;
 	}
-	progress.textContent = `The temporary second account could not send its units back to your wallet: ${cleanup.failed}`;
+	progress.textContent = `The temporary second account could not send its units back to your wallet: ${pageText(cleanup.failed)}`;
 	const retry = cleanup.retry;
 	if (retry === undefined) {
 		return;

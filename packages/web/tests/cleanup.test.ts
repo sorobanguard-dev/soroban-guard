@@ -944,6 +944,22 @@ describe("runChecks cleanup", () => {
 		expect(submitWrite).not.toHaveBeenCalled();
 	});
 
+	it("cleans RPC text quoted in a cleanup failure", async () => {
+		const seed = Keypair.random().secret();
+		vi.mocked(interpretSimulation).mockReturnValue({
+			kind: "inconclusive",
+			diagnostics: `rpc said ${seed}‮`,
+		});
+
+		const outcome = await runChecks(REQUEST);
+
+		expect(outcome.cleanup).toMatchObject({
+			failed:
+				"the temporary account's balance could not be read (rpc said <redacted secret key> )",
+			retry: expect.any(Function),
+		});
+	});
+
 	it("reports a send-back error without the secret key it may quote", async () => {
 		const seed = Keypair.random().secret();
 		vi.mocked(interpretSimulation).mockReturnValue(balance(2n));

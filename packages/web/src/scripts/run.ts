@@ -328,7 +328,7 @@ async function returnUnits(
 		const stale = staleAnswer(simulation.latestLedger, minLedger);
 		if (stale !== undefined) {
 			return {
-				failed: `the temporary account's balance could not be read (${stale})`,
+				failed: `the temporary account's balance could not be read (${pageText(stale)})`,
 				retryable: true,
 			};
 		}
@@ -341,7 +341,7 @@ async function returnUnits(
 				failed:
 					read.kind === "ok"
 						? "the token's balance() did not return a number for the temporary account"
-						: `the temporary account's balance could not be read (${read.diagnostics})`,
+						: `the temporary account's balance could not be read (${pageText(read.diagnostics)})`,
 				// Usually a passing RPC problem; reading again may succeed.
 				retryable: true,
 			};
@@ -567,10 +567,10 @@ export async function claimDemoTokens(
 			return { unresolved: unresolvedFrom(outcome) };
 		case "rejected":
 			return outcome.ledger === undefined
-				? { failed: outcome.diagnostics }
-				: { failed: outcome.diagnostics, ledger: outcome.ledger };
+				? { failed: pageText(outcome.diagnostics) }
+				: { failed: pageText(outcome.diagnostics), ledger: outcome.ledger };
 		case "restore":
-			return { failed: outcome.diagnostics };
+			return { failed: pageText(outcome.diagnostics) };
 	}
 }
 
