@@ -6,6 +6,7 @@
  * text of the page without executing anything, which is the whole reason
  * the explanatory content is not inside the interactive island.
  */
+import { jsonLd } from "../data/json-ld.ts";
 import { NPM_URL, REPO_URL, X_HANDLE, X_URL } from "../data/links.ts";
 import "../styles/tokens.css";
 
@@ -91,7 +92,7 @@ const structuredData = {
 
 		<script
 			type="application/ld+json"
-			set:html={JSON.stringify(structuredData)}
+			set:html={jsonLd(structuredData)}
 		/>
 	</head>
 	<body>

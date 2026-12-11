@@ -1,4 +1,4 @@
-import { Account, rpc, xdr } from "@stellar/stellar-sdk";
+import { Account, Keypair, rpc, xdr } from "@stellar/stellar-sdk";
 import type { Sep41Context } from "soroban-guard/src/sep41/context.ts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
@@ -944,6 +944,20 @@ describe("runChecks cleanup", () => {
 		expect(submitWrite).not.toHaveBeenCalled();
 	});
 
+	it("reports a send-back error without the secret key it may quote", async () => {
+		const seed = Keypair.random().secret();
+		vi.mocked(interpretSimulation).mockReturnValue(balance(2n));
+		vi.mocked(submitWrite).mockRejectedValue(
+			new Error(`rpc echoed ${seed}\u202E`),
+		);
+
+		const outcome = await runChecks(REQUEST);
+
+		expect(outcome.cleanup).toMatchObject({
+			failed: "rpc echoed <redacted secret key> ",
+		});
+	});
+
 	it("offers no retry for a negative balance", async () => {
 		vi.mocked(interpretSimulation).mockReturnValue(balance(-3n));
 
@@ -965,8 +979,56 @@ describe("runChecks cleanup", () => {
 
 		expect(outcome.results).toEqual([]);
 		expect(outcome.spenderSetupFailed).toBe("friendbot is down");
+	});
+
+	it("reports a setup failure without the secret key it may quote", async () => {
+		const seed = Keypair.random().secret();
+		vi.mocked(fundAccountInLedger).mockRejectedValue(
+			new Error(`friendbot rejected ${seed}\u202E`),
+		);
+		const outcome = await runChecks(REQUEST);
+		expect(outcome.spenderSetupFailed).toBe(
+			"friendbot rejected <redacted secret key> ",
+		);
 		expect(outcome.cleanup).toBeUndefined();
 		expect(submitWrite).not.toHaveBeenCalled();
+	});
+});
+
+// What a run returns is shown on the page and copied into reports, so it
+// passes the same boundary as the CLI's output: secret keys removed, and
+// characters that reorder or hide text dropped, while line breaks stay.
+describe("the results a run returns", () => {
+	it("carry no secret key and no text-reordering characters", async () => {
+		const seed = Keypair.random().secret();
+		vi.mocked(runSuite).mockResolvedValue([
+			{
+				id: "sep41-name",
+				clause: "SEP-41 §name",
+				requirement: "required",
+				layer: "interface",
+				description: "name()",
+				status: "PASS",
+				expected: "a string",
+				actual: `name is "evil\u202Egnp.exe\u001B[31m"`,
+				evidence: {
+					error: `line one ${seed}\nline two`,
+					after: { holder: `unreadable (${seed})` },
+				},
+				durationMs: 1,
+			},
+		] as never);
+
+		const outcome = await runChecks(REQUEST);
+		const [result] = outcome.results;
+
+		expect(result?.actual).toBe('name is "evil gnp.exe [31m"');
+		expect(result?.evidence?.after).toEqual({
+			holder: "unreadable (<redacted secret key>)",
+		});
+		expect(result?.evidence?.error).toBe(
+			"line one <redacted secret key>\nline two",
+		);
 	});
 });
 

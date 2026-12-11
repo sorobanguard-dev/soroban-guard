@@ -38,6 +38,7 @@ import {
 	inspectTarget,
 	looksLikeAccountId,
 	looksLikeContractId,
+	pageText,
 	type RunRequest,
 	runChecks,
 	type Settlement,
@@ -318,7 +319,9 @@ function setWalletState(
 	tone?: "error" | "ready",
 	link?: { readonly href: string; readonly text: string },
 ): void {
-	walletState.textContent = message;
+	// Messages quote wallet and RPC errors, so they pass the same boundary
+	// as a run's results.
+	walletState.textContent = pageText(message);
 	if (link !== undefined) {
 		const anchor = document.createElement("a");
 		anchor.href = link.href;
