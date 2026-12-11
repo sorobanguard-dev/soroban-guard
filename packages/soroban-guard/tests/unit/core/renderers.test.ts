@@ -255,6 +255,25 @@ describe("renderJsonReport", () => {
 });
 
 describe("renderMarkdownReport", () => {
+	// The library exports this renderer, so its header fields are not
+	// always the CLI's validated values. Each stays inside its own line and
+	// cell, and none can open markup.
+	it("keeps hostile header fields inside their own line and cell", () => {
+		const doc = renderMarkdownReport({
+			...common([result("PASS")]),
+			standard: "SEP-41\n# injected <script>",
+			contractId: "C`ABC`|x",
+			ranAt: "2026\n| forged | row |",
+		});
+		const lines = doc.split("\n");
+		expect(lines[0]).toBe(
+			"# SEP-41 # injected \\<script\\> Conformance Report",
+		);
+		expect(doc).not.toContain("<script>");
+		expect(lines.some((line) => line.startsWith("| forged"))).toBe(false);
+		expect(doc).toContain("| Contract | ``C`ABC`\\|x`` |");
+	});
+
 	it("states the contract, network and run time", () => {
 		const doc = renderMarkdownReport(common([result("PASS")]));
 		expect(doc).toContain(`| Contract | \`${CONTRACT}\` |`);

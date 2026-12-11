@@ -48,6 +48,24 @@ log, not here.
 
 ### Fixed
 
+- A write whose call needs no authorization and changes no storage is sent
+  and judged, instead of being reported SKIPPED.
+- A negative balance or allowance is reported as a FAIL once. Later checks
+  that meet a negative value report UNVERIFIABLE, because the contract's
+  accounting can no longer be trusted.
+- An `approve` that does not PASS no longer leaves its grant on record, so
+  `transfer_from` and `burn_from` cannot blame a refusal on it.
+- A read-only run asks a faucet for an account only where the CLI may
+  write: Testnet, Futurenet or standalone, or another network with
+  `--allow-non-testnet-write`, and never on a known public RPC endpoint
+  that serves a different network. Elsewhere a missing holder account is
+  reported with a pointer to `OWNER_ADDRESS`.
+- The loaded `OWNER_SECRET` and `SPENDER_SECRET` are removed from output by
+  value as well as by pattern.
+- Browser results and error messages drop secret keys and text-reordering
+  characters before they are shown or copied.
+- Markdown reports escape the standard, contract and run time in their
+  header.
 - `burn_from` reports UNVERIFIABLE when the spender is the asset issuer,
   whose `i64::MAX` balance cannot show the burn left it untouched.
 - Markdown reports count passing checks against every row instead of

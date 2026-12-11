@@ -248,7 +248,7 @@ const UNASSEMBLED = {
  * when it simulates again.
  */
 function built(
-	sign: () => Promise<void> = async () => {},
+	sign: (options?: { force?: boolean }) => Promise<void> = async () => {},
 	returned: Transaction = envelope,
 	simulation: object | undefined = undefined,
 	later: object[] = [],
@@ -269,8 +269,8 @@ function built(
 			fake.built = envelope;
 			return fake;
 		}),
-		sign: vi.fn(async () => {
-			await sign();
+		sign: vi.fn(async (options?: { force?: boolean }) => {
+			await sign(options);
 			fake.signed = returned;
 		}),
 	};
@@ -575,6 +575,28 @@ describe("submitWrite, before sending", () => {
 });
 
 describe("submitWrite, once sent", () => {
+	// A call that needs no authorization and writes no storage looks like a
+	// read to the SDK, which refuses to sign it unless forced. A write check
+	// sends it anyway: a token whose transfer does nothing must still be
+	// sent, settled and measured.
+	it("sends a write whose simulation needs no signature", async () => {
+		built(async (options) => {
+			if (options?.force !== true) {
+				throw new AssembledTransaction.Errors.NoSignatureNeeded(
+					"This is a read call. It requires no signature or sending.",
+				);
+			}
+		});
+		await expect(
+			submitWrite(
+				network({ lookups: [SUCCESS] }),
+				call,
+				Networks.TESTNET,
+				SETTLES,
+			),
+		).resolves.toEqual({ kind: "applied", txHash: HASH, ledger: 7 });
+	});
+
 	it("reports the confirmation stage before submitting the signed transaction", async () => {
 		const onSubmit = vi.fn();
 		built();

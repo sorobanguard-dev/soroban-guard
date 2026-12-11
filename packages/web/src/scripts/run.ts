@@ -21,7 +21,10 @@ import {
 	xdr,
 } from "@stellar/stellar-sdk";
 import { KeypairSigner, type Signer } from "@stellar/stellar-sdk/contract";
-import { errorText } from "soroban-guard/src/core/error-text.ts";
+import {
+	errorText,
+	redactSecretSeeds,
+} from "soroban-guard/src/core/error-text.ts";
 import { fundAccountInLedger } from "soroban-guard/src/core/funding.ts";
 import {
 	addressArg,
@@ -277,7 +280,7 @@ export async function spenderParty(
 		// generated spender, this one has never been used.
 		return {
 			party: { address: Keypair.random().publicKey(), isThrowaway: true },
-			setupFailed: errorText(error),
+			setupFailed: pageText(errorText(error)),
 		};
 	}
 }
@@ -325,7 +328,7 @@ async function returnUnits(
 		const stale = staleAnswer(simulation.latestLedger, minLedger);
 		if (stale !== undefined) {
 			return {
-				failed: `the temporary account's balance could not be read (${stale})`,
+				failed: `the temporary account's balance could not be read (${pageText(stale)})`,
 				retryable: true,
 			};
 		}
@@ -338,7 +341,7 @@ async function returnUnits(
 				failed:
 					read.kind === "ok"
 						? "the token's balance() did not return a number for the temporary account"
-						: `the temporary account's balance could not be read (${read.diagnostics})`,
+						: `the temporary account's balance could not be read (${pageText(read.diagnostics)})`,
 				// Usually a passing RPC problem; reading again may succeed.
 				retryable: true,
 			};
@@ -387,7 +390,7 @@ async function returnUnits(
 				};
 	} catch (error) {
 		return {
-			failed: errorText(error),
+			failed: pageText(errorText(error)),
 			retryable: true,
 		};
 	}
@@ -564,10 +567,10 @@ export async function claimDemoTokens(
 			return { unresolved: unresolvedFrom(outcome) };
 		case "rejected":
 			return outcome.ledger === undefined
-				? { failed: outcome.diagnostics }
-				: { failed: outcome.diagnostics, ledger: outcome.ledger };
+				? { failed: pageText(outcome.diagnostics) }
+				: { failed: pageText(outcome.diagnostics), ledger: outcome.ledger };
 		case "restore":
-			return { failed: outcome.diagnostics };
+			return { failed: pageText(outcome.diagnostics) };
 	}
 }
 
@@ -807,6 +810,47 @@ export async function inspectTarget(
 }
 
 /**
+ * Text from the contract or the RPC, made safe to show on the page and to
+ * copy into a report: secret keys are removed, as the CLI removes them, and
+ * characters that reorder or hide text (bidi overrides, control
+ * characters) become a space, so the words around them stay apart. Line
+ * breaks stay, because evidence spans lines.
+ */
+export function pageText(text: string): string {
+	return redactSecretSeeds(text).replace(
+		// biome-ignore lint/suspicious/noControlCharactersInRegex: the characters removed
+		/(?:[\p{Bidi_Control}\p{Zl}\p{Zp}]|[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u009F])+/gu,
+		" ",
+	);
+}
+
+/** Every string in a before/after map, cleaned. */
+function pageState(
+	state: Readonly<Record<string, string>> | undefined,
+): Record<string, string> | undefined {
+	return state === undefined
+		? undefined
+		: Object.fromEntries(
+				Object.entries(state).map(([key, value]) => [key, pageText(value)]),
+			);
+}
+
+function forPage(result: CheckResult): CheckResult {
+	const { evidence } = result;
+	const cleaned: Record<string, unknown> = { ...evidence };
+	for (const key of ["before", "after", "confirmAfter"] as const) {
+		if (evidence?.[key] !== undefined) cleaned[key] = pageState(evidence[key]);
+	}
+	if (evidence?.error !== undefined) cleaned.error = pageText(evidence.error);
+	return {
+		...result,
+		actual: pageText(result.actual),
+		expected: pageText(result.expected),
+		evidence: cleaned as CheckResult["evidence"],
+	};
+}
+
+/**
  * Run the full suite against a contract, signing through the wallet.
  *
  * Each write waits for a ledger to close. `onProgress` reports completed
@@ -883,7 +927,7 @@ export async function runChecks(
 			onProgress?.(event.completed, event.total);
 		}
 	});
-	const results = withCoverageGaps(assessed);
+	const results = withCoverageGaps(assessed).map(forPage);
 	const settled = () =>
 		soundness.settledThrough === undefined
 			? {}

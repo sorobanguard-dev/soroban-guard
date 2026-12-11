@@ -93,8 +93,9 @@ export interface ConsentInput {
 /**
  * Why this run must not sign, or null when it may.
  *
- * Reads are never refused: they sign nothing and spend nothing, so a run
- * without a signer always passes. A non-test passphrase is refusable by
+ * Reads are never refused: they sign nothing, so a run without a signer
+ * always passes. Creating an account is a write, so the CLI asks this with
+ * `willSign: true` before it funds one. A non-test passphrase is refusable by
  * override, because a private or future network is a legitimate target that
  * should be asked for rather than arrived at. A passphrase that contradicts
  * its endpoint is refused outright — the envelope would be signed for one

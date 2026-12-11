@@ -38,6 +38,7 @@ import {
 	inspectTarget,
 	looksLikeAccountId,
 	looksLikeContractId,
+	pageText,
 	type RunRequest,
 	runChecks,
 	type Settlement,
@@ -258,7 +259,7 @@ function showCleanup(cleanup: Cleanup): void {
 				: "";
 		return;
 	}
-	progress.textContent = `The temporary second account could not send its units back to your wallet: ${cleanup.failed}`;
+	progress.textContent = `The temporary second account could not send its units back to your wallet: ${pageText(cleanup.failed)}`;
 	const retry = cleanup.retry;
 	if (retry === undefined) {
 		return;
@@ -318,7 +319,9 @@ function setWalletState(
 	tone?: "error" | "ready",
 	link?: { readonly href: string; readonly text: string },
 ): void {
-	walletState.textContent = message;
+	// Messages quote wallet and RPC errors, so they pass the same boundary
+	// as a run's results.
+	walletState.textContent = pageText(message);
 	if (link !== undefined) {
 		const anchor = document.createElement("a");
 		anchor.href = link.href;

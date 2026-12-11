@@ -706,6 +706,24 @@ describe("where focus goes after a run", () => {
 	});
 });
 
+// A wallet or RPC error reaches the status line as text from outside the
+// page, so it passes the same boundary as a run's results.
+describe("an error on the status line", () => {
+	it("carries no secret key and no text-reordering characters", async () => {
+		const freighter = await import("../src/scripts/freighter.ts");
+		const seed = `S${"A".repeat(55)}`;
+		vi.mocked(freighter.connect).mockRejectedValueOnce(
+			new Error(`node said ${seed}\u202Edone`),
+		);
+
+		await element("connect").fire("click");
+
+		expect(element("wallet-state").textContent).toBe(
+			"node said <redacted secret key> done",
+		);
+	});
+});
+
 // The wallet's install page must come with the message wherever the
 // extension is found missing: at load, and again if Connect is pressed.
 describe("the link to the wallet's install page", () => {

@@ -132,334 +132,343 @@ export async function submitApproval(
 	return result;
 }
 
-export const approveCheck = {
-	...approveMeta,
-	description: "approve() sets the spender's allowance to the given amount",
-	async run(ctx: Sep41Context): Promise<CheckResult> {
-		const started = Date.now();
-		const elapsed = () => Date.now() - started;
-		if (!isDeclared(ctx, "approve")) {
-			return notImplemented(approveMeta, "approve", elapsed());
-		}
+async function assessApprove(ctx: Sep41Context): Promise<CheckResult> {
+	const started = Date.now();
+	const elapsed = () => Date.now() - started;
+	if (!isDeclared(ctx, "approve")) {
+		return notImplemented(approveMeta, "approve", elapsed());
+	}
 
-		const { owner, spender } = ctx.parties;
-		if (owner.signer === undefined) {
-			return unverifiable(
-				"no signing authority for the holder; set OWNER_SECRET to the account granting the allowance",
-				elapsed(),
-			);
-		}
-		if (owner.signer.address !== owner.address) {
-			return unverifiable(
-				`the holder is ${owner.address} but the signer signs as ${owner.signer.address}; supply a signer for the holder`,
-				elapsed(),
-			);
-		}
-		// Approving yourself is not a meaningful grant, and a contract may
-		// reasonably refuse it — which would read as a defect.
-		if (owner.address === spender.address) {
-			return unverifiable(
-				"holder and spender are the same address; an allowance to yourself proves nothing — set SPENDER_ADDRESS to a different account",
-				elapsed(),
-			);
-		}
+	const { owner, spender } = ctx.parties;
+	if (owner.signer === undefined) {
+		return unverifiable(
+			"no signing authority for the holder; set OWNER_SECRET to the account granting the allowance",
+			elapsed(),
+		);
+	}
+	if (owner.signer.address !== owner.address) {
+		return unverifiable(
+			`the holder is ${owner.address} but the signer signs as ${owner.signer.address}; supply a signer for the holder`,
+			elapsed(),
+		);
+	}
+	// Approving yourself is not a meaningful grant, and a contract may
+	// reasonably refuse it — which would read as a defect.
+	if (owner.address === spender.address) {
+		return unverifiable(
+			"holder and spender are the same address; an allowance to yourself proves nothing — set SPENDER_ADDRESS to a different account",
+			elapsed(),
+		);
+	}
 
-		const before = await readAllowance(ctx, owner.address, spender.address);
-		if (before.kind === "defect") {
-			return {
-				...approveMeta,
-				status: "FAIL",
-				expected: EXPECTED,
-				actual: `${before.detail}; the before state cannot be trusted`,
-				evidence: before.error === "" ? {} : { error: before.error },
-				durationMs: elapsed(),
-			};
-		}
-		if (before.kind !== "value") {
-			return unverifiable(
-				"allowance unreadable; cannot establish a before state to compare against",
-				elapsed(),
-			);
-		}
+	const before = await readAllowance(ctx, owner.address, spender.address);
+	if (before.kind === "defect") {
+		return {
+			...approveMeta,
+			status: "FAIL",
+			expected: EXPECTED,
+			actual: `${before.detail}; the before state cannot be trusted`,
+			evidence: before.error === "" ? {} : { error: before.error },
+			durationMs: elapsed(),
+		};
+	}
+	if (before.kind !== "value") {
+		return unverifiable(
+			"allowance unreadable; cannot establish a before state to compare against",
+			elapsed(),
+		);
+	}
 
-		const submitted = await submitApproval(ctx, APPROVE_AMOUNT, before.ledger);
-		if (submitted.kind === "timeout") {
-			return {
-				...approveMeta,
-				status: "UNVERIFIABLE",
-				expected: EXPECTED,
-				actual:
-					submitted.txHash === ""
-						? "stopped waiting, and no transaction hash was observed; the approval may still apply"
-						: `stopped waiting on ${submitted.txHash}; it may still apply`,
-				evidence: submitted.txHash === "" ? {} : { txHash: submitted.txHash },
-				durationMs: elapsed(),
-			};
+	const submitted = await submitApproval(ctx, APPROVE_AMOUNT, before.ledger);
+	if (submitted.kind === "timeout") {
+		return {
+			...approveMeta,
+			status: "UNVERIFIABLE",
+			expected: EXPECTED,
+			actual:
+				submitted.txHash === ""
+					? "stopped waiting, and no transaction hash was observed; the approval may still apply"
+					: `stopped waiting on ${submitted.txHash}; it may still apply`,
+			evidence: submitted.txHash === "" ? {} : { txHash: submitted.txHash },
+			durationMs: elapsed(),
+		};
+	}
+	if (submitted.kind === "restore") {
+		return unverifiable(
+			"archived state must be restored before this call can execute",
+			elapsed(),
+			submitted.diagnostics,
+		);
+	}
+	if (submitted.kind === "rejected") {
+		// Reached the ledger and died there — fee, sequence race or an
+		// expired footprint. None of that reached the contract's logic, so
+		// a FAIL here would accuse it of a refusal it never made.
+		if (submitted.settled) {
+			return unverifiable(SETTLED_FAILURE_ACTUAL, elapsed(), {
+				error: submitted.diagnostics,
+				...(submitted.txHash === undefined ? {} : { txHash: submitted.txHash }),
+				...(submitted.ledger === undefined ? {} : { ledger: submitted.ledger }),
+			});
 		}
-		if (submitted.kind === "restore") {
+		const standing = classifyStanding(submitted);
+		if (standing !== null) {
 			return unverifiable(
-				"archived state must be restored before this call can execute",
+				"the approval was refused by the asset's own trustline policy, not by a defect in the contract",
 				elapsed(),
 				submitted.diagnostics,
 			);
 		}
-		if (submitted.kind === "rejected") {
-			// Reached the ledger and died there — fee, sequence race or an
-			// expired footprint. None of that reached the contract's logic, so
-			// a FAIL here would accuse it of a refusal it never made.
-			if (submitted.settled) {
-				return unverifiable(SETTLED_FAILURE_ACTUAL, elapsed(), {
-					error: submitted.diagnostics,
-					...(submitted.txHash === undefined
-						? {}
-						: { txHash: submitted.txHash }),
-					...(submitted.ledger === undefined
-						? {}
-						: { ledger: submitted.ledger }),
-				});
-			}
-			const standing = classifyStanding(submitted);
-			if (standing !== null) {
-				return unverifiable(
-					"the approval was refused by the asset's own trustline policy, not by a defect in the contract",
-					elapsed(),
-					submitted.diagnostics,
-				);
-			}
-			return {
-				...approveMeta,
-				status: "FAIL",
-				expected: EXPECTED,
-				actual: "an approval signed by the holder was refused",
-				evidence: { error: submitted.diagnostics },
-				durationMs: elapsed(),
-			};
-		}
+		return {
+			...approveMeta,
+			status: "FAIL",
+			expected: EXPECTED,
+			actual: "an approval signed by the holder was refused",
+			evidence: { error: submitted.diagnostics },
+			durationMs: elapsed(),
+		};
+	}
 
-		const evidence = writeEvidence(submitted, { allowance: before.amount });
-		// The approval has applied, so a failed after-read must not discard
-		// what we already know: letting the throw reach the runner reports
-		// SKIPPED with no evidence of an approval that really happened.
-		let after: Awaited<ReturnType<typeof readAllowance>>;
-		try {
-			after = await readAllowance(ctx, owner.address, spender.address);
-		} catch (error) {
-			return {
-				...approveMeta,
-				status: "UNVERIFIABLE",
-				expected: EXPECTED,
-				actual: "approval applied, but reading the allowance afterwards failed",
-				evidence: {
-					...evidence,
-					error: errorText(error),
-				},
-				durationMs: elapsed(),
-			};
-		}
-		if (after.kind === "defect") {
-			return {
-				...approveMeta,
-				status: "FAIL",
-				expected: EXPECTED,
-				actual: `approval applied, then ${after.detail}`,
-				evidence:
-					after.error === "" ? evidence : { ...evidence, error: after.error },
-				durationMs: elapsed(),
-			};
-		}
-		if (after.kind !== "value") {
-			return {
-				...approveMeta,
-				status: "UNVERIFIABLE",
-				expected: EXPECTED,
-				actual: "approval applied but the allowance was unreadable afterwards",
-				evidence,
-				durationMs: elapsed(),
-			};
-		}
+	const evidence = writeEvidence(submitted, { allowance: before.amount });
+	// The approval has applied, so a failed after-read must not discard
+	// what we already know: letting the throw reach the runner reports
+	// SKIPPED with no evidence of an approval that really happened.
+	let after: Awaited<ReturnType<typeof readAllowance>>;
+	try {
+		after = await readAllowance(ctx, owner.address, spender.address);
+	} catch (error) {
+		return {
+			...approveMeta,
+			status: "UNVERIFIABLE",
+			expected: EXPECTED,
+			actual: "approval applied, but reading the allowance afterwards failed",
+			evidence: {
+				...evidence,
+				error: errorText(error),
+			},
+			durationMs: elapsed(),
+		};
+	}
+	if (after.kind === "defect") {
+		return {
+			...approveMeta,
+			status: "FAIL",
+			expected: EXPECTED,
+			actual: `approval applied, then ${after.detail}`,
+			evidence:
+				after.error === "" ? evidence : { ...evidence, error: after.error },
+			durationMs: elapsed(),
+		};
+	}
+	if (after.kind !== "value") {
+		return {
+			...approveMeta,
+			status: "UNVERIFIABLE",
+			expected: EXPECTED,
+			actual: "approval applied but the allowance was unreadable afterwards",
+			evidence,
+			durationMs: elapsed(),
+		};
+	}
 
-		// Absolute, not relative: approve overrides rather than accumulates.
-		const settled = writeEvidence(
-			submitted,
-			{ allowance: before.amount },
-			{ allowance: after.amount },
+	// Absolute, not relative: approve overrides rather than accumulates.
+	const settled = writeEvidence(
+		submitted,
+		{ allowance: before.amount },
+		{ allowance: after.amount },
+	);
+
+	const exact = after.amount === APPROVE_AMOUNT;
+	if (!exact) {
+		return {
+			...approveMeta,
+			status: "FAIL",
+			expected: EXPECTED,
+			actual: `allowance is ${after.amount} after approving ${APPROVE_AMOUNT}${
+				after.amount === before.amount + APPROVE_AMOUNT
+					? "; the approval was added to the previous allowance rather than replacing it"
+					: after.amount === before.amount
+						? "; the approval did not change the allowance"
+						: ""
+			}`,
+			evidence: settled,
+			durationMs: elapsed(),
+		};
+	}
+	// Confirm it: one approval proves only that the allowance ended at
+	// the approved amount. A contract that ignores approve and leaves a
+	// pre-existing allowance of the same value, or one that accumulates,
+	// looks identical so far. A second approval of a different amount
+	// separates all three: overwriting lands exactly on it, accumulating
+	// lands on the sum, and ignoring it leaves the previous value.
+	const confirmAmount = after.amount + 1n;
+	// The first approval has already changed the allowance, so a failure
+	// to submit the confirmation keeps its receipt rather than letting the
+	// runner record an error with no evidence.
+	let confirmed: Awaited<ReturnType<typeof submitApproval>>;
+	try {
+		confirmed = await submitApproval(ctx, confirmAmount, after.ledger);
+	} catch (error) {
+		return {
+			...approveMeta,
+			status: "UNVERIFIABLE",
+			expected: EXPECTED,
+			actual:
+				"the first approval applied, but the confirming approval could not be submitted",
+			evidence: { ...settled, error: errorText(error) },
+			durationMs: elapsed(),
+		};
+	}
+	if (confirmed.kind === "timeout") {
+		return {
+			...approveMeta,
+			status: "UNVERIFIABLE",
+			expected: EXPECTED,
+			actual:
+				confirmed.txHash === ""
+					? "stopped waiting, and no transaction hash was observed; the confirming approval may still apply"
+					: `stopped waiting on ${confirmed.txHash}; the confirming approval may still apply`,
+			evidence: {
+				...settled,
+				...(confirmed.txHash === "" ? {} : { confirmTxHash: confirmed.txHash }),
+			},
+			durationMs: elapsed(),
+		};
+	}
+	if (confirmed.kind === "restore") {
+		return unverifiable(
+			"archived state must be restored before this call can execute",
+			elapsed(),
+			{ ...settled, error: confirmed.diagnostics },
 		);
-
-		const exact = after.amount === APPROVE_AMOUNT;
-		if (!exact) {
-			return {
-				...approveMeta,
-				status: "FAIL",
-				expected: EXPECTED,
-				actual: `allowance is ${after.amount} after approving ${APPROVE_AMOUNT}${
-					after.amount === before.amount + APPROVE_AMOUNT
-						? "; the approval was added to the previous allowance rather than replacing it"
-						: after.amount === before.amount
-							? "; the approval did not change the allowance"
-							: ""
-				}`,
-				evidence: settled,
-				durationMs: elapsed(),
-			};
+	}
+	if (confirmed.kind === "rejected") {
+		// Reached the ledger and died there — fee, sequence race or an
+		// expired footprint. None of that reached the contract's logic, so
+		// a FAIL here would accuse it of a refusal it never made.
+		if (confirmed.settled) {
+			return unverifiable(SETTLED_FAILURE_ACTUAL, elapsed(), {
+				...settled,
+				error: confirmed.diagnostics,
+				...(confirmed.txHash === undefined
+					? {}
+					: { confirmTxHash: confirmed.txHash }),
+				...(confirmed.ledger === undefined
+					? {}
+					: { confirmLedger: confirmed.ledger }),
+			});
 		}
-		// Confirm it: one approval proves only that the allowance ended at
-		// the approved amount. A contract that ignores approve and leaves a
-		// pre-existing allowance of the same value, or one that accumulates,
-		// looks identical so far. A second approval of a different amount
-		// separates all three: overwriting lands exactly on it, accumulating
-		// lands on the sum, and ignoring it leaves the previous value.
-		const confirmAmount = after.amount + 1n;
-		// The first approval has already changed the allowance, so a failure
-		// to submit the confirmation keeps its receipt rather than letting the
-		// runner record an error with no evidence.
-		let confirmed: Awaited<ReturnType<typeof submitApproval>>;
-		try {
-			confirmed = await submitApproval(ctx, confirmAmount, after.ledger);
-		} catch (error) {
-			return {
-				...approveMeta,
-				status: "UNVERIFIABLE",
-				expected: EXPECTED,
-				actual:
-					"the first approval applied, but the confirming approval could not be submitted",
-				evidence: { ...settled, error: errorText(error) },
-				durationMs: elapsed(),
-			};
-		}
-		if (confirmed.kind === "timeout") {
-			return {
-				...approveMeta,
-				status: "UNVERIFIABLE",
-				expected: EXPECTED,
-				actual:
-					confirmed.txHash === ""
-						? "stopped waiting, and no transaction hash was observed; the confirming approval may still apply"
-						: `stopped waiting on ${confirmed.txHash}; the confirming approval may still apply`,
-				evidence: {
-					...settled,
-					...(confirmed.txHash === ""
-						? {}
-						: { confirmTxHash: confirmed.txHash }),
-				},
-				durationMs: elapsed(),
-			};
-		}
-		if (confirmed.kind === "restore") {
+		const standing = classifyStanding(confirmed);
+		if (standing !== null) {
 			return unverifiable(
-				"archived state must be restored before this call can execute",
+				"the confirming approval was refused by the asset's own trustline policy, not by a defect in the contract",
 				elapsed(),
 				{ ...settled, error: confirmed.diagnostics },
 			);
 		}
-		if (confirmed.kind === "rejected") {
-			// Reached the ledger and died there — fee, sequence race or an
-			// expired footprint. None of that reached the contract's logic, so
-			// a FAIL here would accuse it of a refusal it never made.
-			if (confirmed.settled) {
-				return unverifiable(SETTLED_FAILURE_ACTUAL, elapsed(), {
-					...settled,
-					error: confirmed.diagnostics,
-					...(confirmed.txHash === undefined
-						? {}
-						: { confirmTxHash: confirmed.txHash }),
-					...(confirmed.ledger === undefined
-						? {}
-						: { confirmLedger: confirmed.ledger }),
-				});
-			}
-			const standing = classifyStanding(confirmed);
-			if (standing !== null) {
-				return unverifiable(
-					"the confirming approval was refused by the asset's own trustline policy, not by a defect in the contract",
-					elapsed(),
-					{ ...settled, error: confirmed.diagnostics },
-				);
-			}
-			return {
-				...approveMeta,
-				status: "FAIL",
-				expected: EXPECTED,
-				actual: "a confirming approval signed by the holder was refused",
-				evidence: { ...settled, error: confirmed.diagnostics },
-				durationMs: elapsed(),
-			};
-		}
-
-		let final: Awaited<ReturnType<typeof readAllowance>>;
-		try {
-			final = await readAllowance(ctx, owner.address, spender.address);
-		} catch (error) {
-			return {
-				...approveMeta,
-				status: "UNVERIFIABLE",
-				expected: EXPECTED,
-				actual:
-					"confirming approval applied, but reading the allowance afterwards failed",
-				evidence: {
-					...settled,
-					confirmTxHash: confirmed.txHash,
-					confirmLedger: confirmed.ledger,
-					error: errorText(error),
-				},
-				durationMs: elapsed(),
-			};
-		}
-		if (final.kind === "defect") {
-			return {
-				...approveMeta,
-				status: "FAIL",
-				expected: EXPECTED,
-				actual: `confirming approval applied, then ${final.detail}`,
-				evidence: {
-					...settled,
-					confirmTxHash: confirmed.txHash,
-					confirmLedger: confirmed.ledger,
-					...(final.error === "" ? {} : { error: final.error }),
-				},
-				durationMs: elapsed(),
-			};
-		}
-		if (final.kind !== "value") {
-			return {
-				...approveMeta,
-				status: "UNVERIFIABLE",
-				expected: EXPECTED,
-				actual:
-					"confirming approval applied but the allowance was unreadable afterwards",
-				evidence: {
-					...settled,
-					confirmTxHash: confirmed.txHash,
-					confirmLedger: confirmed.ledger,
-				},
-				durationMs: elapsed(),
-			};
-		}
-		// Each approval keeps its own observation: `settled` names the first
-		// transaction with its before/after, and the confirmation adds the
-		// second's hash, ledger and resulting allowance. Patching one field
-		// of the first's evidence would attribute two transactions to one.
-		const confirmedSettled = {
-			...settled,
-			confirmTxHash: confirmed.txHash,
-			confirmLedger: confirmed.ledger,
-			confirmAfter: { allowance: final.amount.toString() },
-		};
 		return {
 			...approveMeta,
-			status: final.amount === confirmAmount ? "PASS" : "FAIL",
+			status: "FAIL",
 			expected: EXPECTED,
-			actual:
-				final.amount === confirmAmount
-					? `allowance is ${final.amount} after approving ${confirmAmount} over ${after.amount}`
-					: `allowance is ${final.amount} after approving ${confirmAmount} over ${after.amount}${
-							final.amount === after.amount + confirmAmount
-								? "; the approval was added to the previous allowance rather than replacing it"
-								: final.amount === after.amount
-									? "; the confirming approval did not change the allowance"
-									: ""
-						}`,
-			evidence: confirmedSettled,
+			actual: "a confirming approval signed by the holder was refused",
+			evidence: { ...settled, error: confirmed.diagnostics },
 			durationMs: elapsed(),
 		};
+	}
+
+	let final: Awaited<ReturnType<typeof readAllowance>>;
+	try {
+		final = await readAllowance(ctx, owner.address, spender.address);
+	} catch (error) {
+		return {
+			...approveMeta,
+			status: "UNVERIFIABLE",
+			expected: EXPECTED,
+			actual:
+				"confirming approval applied, but reading the allowance afterwards failed",
+			evidence: {
+				...settled,
+				confirmTxHash: confirmed.txHash,
+				confirmLedger: confirmed.ledger,
+				error: errorText(error),
+			},
+			durationMs: elapsed(),
+		};
+	}
+	if (final.kind === "defect") {
+		return {
+			...approveMeta,
+			status: "FAIL",
+			expected: EXPECTED,
+			actual: `confirming approval applied, then ${final.detail}`,
+			evidence: {
+				...settled,
+				confirmTxHash: confirmed.txHash,
+				confirmLedger: confirmed.ledger,
+				...(final.error === "" ? {} : { error: final.error }),
+			},
+			durationMs: elapsed(),
+		};
+	}
+	if (final.kind !== "value") {
+		return {
+			...approveMeta,
+			status: "UNVERIFIABLE",
+			expected: EXPECTED,
+			actual:
+				"confirming approval applied but the allowance was unreadable afterwards",
+			evidence: {
+				...settled,
+				confirmTxHash: confirmed.txHash,
+				confirmLedger: confirmed.ledger,
+			},
+			durationMs: elapsed(),
+		};
+	}
+	// Each approval keeps its own observation: `settled` names the first
+	// transaction with its before/after, and the confirmation adds the
+	// second's hash, ledger and resulting allowance. Patching one field
+	// of the first's evidence would attribute two transactions to one.
+	const confirmedSettled = {
+		...settled,
+		confirmTxHash: confirmed.txHash,
+		confirmLedger: confirmed.ledger,
+		confirmAfter: { allowance: final.amount.toString() },
+	};
+	return {
+		...approveMeta,
+		status: final.amount === confirmAmount ? "PASS" : "FAIL",
+		expected: EXPECTED,
+		actual:
+			final.amount === confirmAmount
+				? `allowance is ${final.amount} after approving ${confirmAmount} over ${after.amount}`
+				: `allowance is ${final.amount} after approving ${confirmAmount} over ${after.amount}${
+						final.amount === after.amount + confirmAmount
+							? "; the approval was added to the previous allowance rather than replacing it"
+							: final.amount === after.amount
+								? "; the confirming approval did not change the allowance"
+								: ""
+					}`,
+		evidence: confirmedSettled,
+		durationMs: elapsed(),
+	};
+}
+
+export const approveCheck = {
+	...approveMeta,
+	description: "approve() sets the spender's allowance to the given amount",
+	async run(ctx: Sep41Context): Promise<CheckResult> {
+		const result = await assessApprove(ctx);
+		// Only a PASS shows the contract stored what was approved. After any
+		// other outcome no grant this check submitted can be read as one the
+		// contract established, and transfer_from and burn_from would
+		// otherwise blame a refusal on a grant that was never stored.
+		if (result.status !== "PASS") {
+			const { owner, spender } = ctx.parties;
+			ctx.establishedAllowances.delete(
+				grantKey(owner.address, spender.address),
+			);
+		}
+		return result;
 	},
 };

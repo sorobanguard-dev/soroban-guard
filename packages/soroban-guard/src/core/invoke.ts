@@ -1161,8 +1161,10 @@ export async function submitWrite(
 	}
 	try {
 		// `sign` reads the simulation, so a refusal or archived state
-		// surfaces here.
-		await assembled.sign();
+		// surfaces here. `force` sends a call that needs no authorization and
+		// writes nothing: the SDK treats that as a read and will not sign it,
+		// but a write check must still send it to measure what it did.
+		await assembled.sign({ force: true });
 	} catch (error) {
 		// By the SDK's error classes, never by message text: an RPC or
 		// wallet error can mention "HostError" as easily as a simulation can.

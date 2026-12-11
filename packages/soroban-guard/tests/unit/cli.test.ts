@@ -464,6 +464,35 @@ describe("RPC URL credentials", () => {
 });
 
 describe.each(["OWNER", "SPENDER"])("cli %s keys", (role) => {
+	// The pattern match stops at a neighbouring base32 character, so a key
+	// quoted without a delimiter would slip past it. The CLI knows the
+	// exact keys it loaded and removes those wherever they appear.
+	it("leaves the error readable when the secret is not a key at all", () => {
+		const { code, out } = run([CONTRACT, "--format", "json"], {
+			[`${role}_SECRET`]: "i",
+		});
+		expect(code).toBe(2);
+		expect(JSON.parse(out).error).toContain(`invalid ${role}_SECRET`);
+	});
+
+	it("never prints the loaded secret, even glued to other text", () => {
+		const secret = Keypair.random().secret();
+		const source = `
+			import { rpc } from ${JSON.stringify(import.meta.resolve("@stellar/stellar-sdk"))};
+			rpc.Server.prototype.getContractInstance = async () => {
+				throw new Error("node said A" + process.env.${role}_SECRET + "A");
+			};
+		`;
+		const preload = `data:text/javascript;base64,${Buffer.from(source).toString("base64")}`;
+		const { out, err } = run(
+			[CONTRACT, "--format", "json"],
+			{ [`${role}_SECRET`]: secret },
+			preload,
+		);
+		expect(out + err).not.toContain(secret);
+		expect(out + err).toContain("node said");
+	});
+
 	it("rejects an invalid secret without echoing it", () => {
 		const secret = "SNOTAREALSECRETKEY";
 		const { code, err } = run([CONTRACT], { [`${role}_SECRET`]: secret });
@@ -494,6 +523,73 @@ describe.each(["OWNER", "SPENDER"])("cli %s keys", (role) => {
 });
 
 describe("cli write consent", () => {
+	// Funding creates an account, which is a write. A read-only run outside
+	// the write-safe networks must not ask any faucet for one; when the
+	// holder does not exist it says how to name one that does.
+	it.each([
+		["on Testnet", []],
+		[
+			"on Mainnet with --allow-non-testnet-write",
+			[
+				"--rpc-url",
+				"https://mainnet.sorobanrpc.com",
+				"--passphrase",
+				Networks.PUBLIC,
+				"--allow-non-testnet-write",
+			],
+		],
+	])("still funds a missing holder %s", (_case, flags) => {
+		const source = `
+			import { rpc, SorobanDataBuilder, xdr } from ${JSON.stringify(import.meta.resolve("@stellar/stellar-sdk"))};
+			let funded = false;
+			rpc.Server.prototype.getContractInstance = async () => ({ executable: xdr.ContractExecutable.contractExecutableStellarAsset() });
+			rpc.Server.prototype.getLedgerEntry = async () => {
+				if (!funded) throw new Error("failed to find an entry for key");
+				return { val: { type: "account", account: { seqNum: 1n } }, lastModifiedLedgerSeq: 5 };
+			};
+			rpc.Server.prototype.fundAddress = async () => { funded = true; process.stderr.write("FAUCET CALLED\\n"); return {}; };
+			rpc.Server.prototype.simulateTransaction = async () => ({
+				_parsed: true, latestLedger: 100, events: [], transactionData: new SorobanDataBuilder(),
+				result: { retval: xdr.ScVal.scvVoid() },
+			});
+		`;
+		const preload = `data:text/javascript;base64,${Buffer.from(source).toString("base64")}`;
+		const { err } = run([CONTRACT, "--format", "json", ...flags], {}, preload);
+		expect(err).toContain("FAUCET CALLED");
+	});
+
+	it.each([
+		["with the Mainnet passphrase", ["--passphrase", Networks.PUBLIC]],
+		// The passphrase defaults to Testnet; the endpoint says otherwise.
+		["with the default passphrase", []],
+	])(
+		"never funds an account for a read-only run on a Mainnet endpoint %s",
+		(_case, flags) => {
+			const source = `
+			import { rpc, xdr } from ${JSON.stringify(import.meta.resolve("@stellar/stellar-sdk"))};
+			rpc.Server.prototype.getContractInstance = async () => ({ executable: xdr.ContractExecutable.contractExecutableStellarAsset() });
+			rpc.Server.prototype.getLedgerEntry = async () => { throw new Error("failed to find an entry for key"); };
+			rpc.Server.prototype.fundAddress = async () => { process.stderr.write("FAUCET CALLED\\n"); return {}; };
+		`;
+			const preload = `data:text/javascript;base64,${Buffer.from(source).toString("base64")}`;
+			const { code, out, err } = run(
+				[
+					CONTRACT,
+					"--format",
+					"json",
+					"--rpc-url",
+					"https://mainnet.sorobanrpc.com",
+					...flags,
+				],
+				{},
+				preload,
+			);
+			expect(err).not.toContain("FAUCET CALLED");
+			expect(code).toBe(2);
+			expect(JSON.parse(out).error).toContain("OWNER_ADDRESS");
+		},
+	);
+
 	it("refuses to sign on mainnet without the override", () => {
 		const { code, err } = run(
 			[

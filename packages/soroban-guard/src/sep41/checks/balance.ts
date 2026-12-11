@@ -54,7 +54,24 @@ export const balanceCheck: Check<Sep41Context> = {
 			ledger,
 			outcome,
 			(value) => {
-				if (typeof value !== "bigint" || value < 0n) {
+				if (typeof value !== "bigint") {
+					return null;
+				}
+				if (value < 0n) {
+					const detail = `balance() returned ${value}, which is negative`;
+					const first = ctx.soundness.firstNegative;
+					if (first !== undefined) {
+						// One defect, reported once: the run already FAILed the first
+						// negative reading, and this one is measured against the same
+						// broken accounting (see quantity.ts).
+						return {
+							verdict: "unverifiable",
+							actual: `${detail}; this contract's accounting already went negative earlier in the run${first === detail ? "" : ` (first seen as ${first})`}, so nothing measured against it can be trusted`,
+						} as const;
+					}
+					// The run's first negative reading: FAIL it, and record it so later
+					// checks report UNVERIFIABLE instead of failing it again.
+					ctx.soundness.firstNegative = detail;
 					return null;
 				}
 				// Only zero. A generated probe holds nothing, so 0 is exactly

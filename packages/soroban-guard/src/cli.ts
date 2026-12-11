@@ -370,7 +370,19 @@ if (parsedRpc.username !== "" || parsedRpc.password !== "") {
 const reportedRpcUrl = publicRpcUrl(rpcUrl);
 // The SDK quotes the endpoint in its own errors, so every message leaving
 // the process passes through the same redaction as the persisted report.
-redactForOutput = (text) => redactSecretSeeds(redactRpcUrl(text, rpcUrl));
+// The loaded keys are removed by value as well: the pattern match stops at
+// a neighbouring base32 character, and these are the keys that matter most.
+const loadedSecrets = [process.env.OWNER_SECRET, process.env.SPENDER_SECRET]
+	.map((secret) => secret?.trim() ?? "")
+	.filter((secret) => /^S[A-Z2-7]{55}$/.test(secret));
+redactForOutput = (text) =>
+	redactSecretSeeds(
+		loadedSecrets.reduce(
+			(redacted, secret) =>
+				redacted.split(secret).join("<redacted secret key>"),
+			redactRpcUrl(text, rpcUrl),
+		),
+	);
 const networkPassphrase = resolvePassphrase(
 	values.passphrase ?? process.env.NETWORK_PASSPHRASE,
 );
@@ -535,20 +547,41 @@ async function assess(): Promise<CheckResult[]> {
 		// two that attempt a spend the contract should refuse. Without funding,
 		// a fresh SPENDER_SECRET makes all four throw and report SKIPPED, which
 		// reads as "unknown" instead of the assessment that was asked for.
-		progress?.stage("checking owner account funding");
-		noteSettled(
-			soundness,
-			await fundAccountInLedger(server, parties.owner.address),
-		);
-		if (parties.spender.signer !== undefined) {
-			progress?.stage("checking spender account funding");
+		// Creating an account is a write, so it asks the same question as the
+		// checks' writes: a write-safe network, or the override, and an
+		// endpoint that serves the network the passphrase names.
+		const mayFund =
+			writeRefusalReason({
+				willSign: true,
+				passphrase: networkPassphrase,
+				rpcHostname: new URL(rpcUrl).hostname,
+				override: values["allow-non-testnet-write"] === true,
+			}) === null;
+		if (mayFund) {
+			progress?.stage("checking owner account funding");
 			noteSettled(
 				soundness,
-				await fundAccountInLedger(server, parties.spender.address),
+				await fundAccountInLedger(server, parties.owner.address),
 			);
+			if (parties.spender.signer !== undefined) {
+				progress?.stage("checking spender account funding");
+				noteSettled(
+					soundness,
+					await fundAccountInLedger(server, parties.spender.address),
+				);
+			}
 		}
 		progress?.stage("loading owner account");
-		source = await loadSourceAccount(server, parties.owner.address);
+		try {
+			source = await loadSourceAccount(server, parties.owner.address);
+		} catch (error) {
+			if (!mayFund && /failed to find an entry/i.test(errorText(error))) {
+				throw new Error(
+					`the holder account ${parties.owner.address} does not exist on this network, and the CLI creates accounts only where it may write. Set OWNER_ADDRESS to an existing account`,
+				);
+			}
+			throw error;
+		}
 	} catch (error) {
 		progress?.stop();
 		fail(`cannot prepare run: ${errorText(error)}`);
