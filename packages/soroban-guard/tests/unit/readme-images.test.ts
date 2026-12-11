@@ -140,6 +140,25 @@ describe("heroSvg", () => {
 	it("contains no terminal escape bytes", () => {
 		expect(hero).not.toContain("\u001B");
 	});
+
+	it("fits its longest line inside the viewBox width", () => {
+		const width = Number(hero.match(/viewBox="0 0 (\d+) \d+"/)?.[1]);
+		expect(width).toBeGreaterThan(0);
+		const lines = [...hero.matchAll(/<text\b[^>]*>(.*?)<\/text>/gs)].map(
+			(match) =>
+				(match[1] ?? "")
+					.replaceAll(/<[^>]+>/g, "")
+					.replaceAll("&lt;", "<")
+					.replaceAll("&gt;", ">")
+					.replaceAll("&quot;", '"')
+					.replaceAll("&amp;", "&"),
+		);
+		expect(lines.length).toBeGreaterThan(0);
+		for (const line of lines) {
+			// 13.5px mono at roughly 7.5px per character, from x=26.
+			expect(26 + line.length * 7.5, line).toBeLessThanOrEqual(width);
+		}
+	});
 });
 
 describe("ansiLine", () => {
@@ -176,12 +195,41 @@ describe("README check table", () => {
 	});
 });
 
+/** The "What changed" cell for one recorded result, from its before/after. */
+function expectedChange(result: CheckResult): string {
+	const evidence = result.evidence;
+	const before = evidence?.before;
+	const after = evidence?.after;
+	if (before === undefined || after === undefined) {
+		throw new Error(`${result.id} has no before/after evidence`);
+	}
+	if (JSON.stringify(before) === JSON.stringify(after)) {
+		return "nothing, as required";
+	}
+	// approve settled twice; the cell states the endpoints, says the
+	// change took two approvals, and names the ledger's owner.
+	if (evidence?.confirmTxHash !== undefined) {
+		return `allowance ${before.allowance} → ${after.allowance} over two approvals (the ledger is the first one's)`;
+	}
+	const parts: string[] = [];
+	for (const key of ["holder", "recipient", "spender", "allowance"]) {
+		const from = before[key];
+		const to = after[key];
+		if (from === undefined || to === undefined) continue;
+		const delta = BigInt(to) - BigInt(from);
+		if (delta === 0n) continue;
+		parts.push(delta > 0n ? `${key} +${delta}` : `${key} −${-delta}`);
+	}
+	return parts.join(", ");
+}
+
 describe("README evidence table", () => {
 	it("links every transaction the hero's run recorded, as recorded", () => {
 		const text = readFileSync(readme, "utf8");
 		const rows = [
-			...text.matchAll(/^\| `([a-z_-]+)` \| (\d+) \| .+ \| (.+) \|$/gm),
-		].map(([, name, ledger, cell]) => ({
+			...text.matchAll(/^\| `([a-z_-]+)` \| (\d+) \| (.+) \| (.+) \|$/gm),
+		].map(([, name, ledger, change, cell]) => ({
+			change: change?.trim(),
 			name,
 			ledger: Number(ledger),
 			hashes: [
@@ -198,6 +246,7 @@ describe("README evidence table", () => {
 			.map((result) => ({
 				name: result.id.replace(/^sep41-/, ""),
 				ledger: result.evidence?.ledger,
+				change: expectedChange(result),
 				hashes: [
 					result.evidence?.txHash,
 					result.evidence?.confirmTxHash,
@@ -222,7 +271,7 @@ describe("resultsSvg", () => {
 		const svg = resultsSvg([{ name: "set", summary }]);
 		expect(svg).toContain("13 pass · 1 fail · 1 skipped · 1 not implemented");
 		expect(svg).toContain(
-			'aria-label="Recorded Testnet runs. Soroban Example Token (SET): 13 pass, 1 fail, 1 skipped, 1 not implemented of 16."',
+			'aria-label="Recorded Testnet runs. Soroban Example Token (SET): 13 passed, 1 failed, 1 skipped, 1 not implemented of 16."',
 		);
 	});
 
@@ -258,10 +307,31 @@ describe("resultsSvg", () => {
 		expect(svg).not.toContain("NaN");
 	});
 
+	it("derives its note from the failing checks", () => {
+		const failing = recorded("xlm")
+			.results.filter((result) => result.status === "FAIL")
+			.map((result) => result.id.replace(/^sep41-/, ""));
+		const svg = resultsSvg([
+			{ name: "xlm", summary: recorded("xlm").summary, failing },
+		]);
+		expect(svg).toContain("fails burn and burn_from");
+		expect(svg).not.toContain("by design");
+		const bare = resultsSvg([
+			{ name: "xlm", summary: recorded("xlm").summary },
+		]);
+		expect(bare).not.toContain("fails burn");
+	});
+
 	it("shows each recorded token's counts", () => {
 		const names = ["set", "xlm", "test", "ozpt"];
 		const svg = resultsSvg(
-			names.map((name) => ({ name, summary: recorded(name).summary })),
+			names.map((name) => ({
+				name,
+				summary: recorded(name).summary,
+				failing: recorded(name)
+					.results.filter((result) => result.status === "FAIL")
+					.map((result) => result.id.replace(/^sep41-/, "")),
+			})),
 		);
 		for (const name of names) {
 			const { pass, fail } = recorded(name).summary;
