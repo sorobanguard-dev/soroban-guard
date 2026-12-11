@@ -207,14 +207,12 @@ export const unauthorizedTransferFromCheck = {
 			};
 		}
 
-		// It went through. The spender held no allowance and moved the
-		// holder's tokens anyway, so the contract does not enforce the
-		// allowance on transfer_from.
+		// It went through: a spender with no allowance had its transfer_from accepted, so the contract does not enforce the allowance.
 		return {
 			...unauthorizedMeta,
 			status: "FAIL",
 			expected: EXPECTED,
-			actual: `a spender with no allowance moved ${ATTEMPT_AMOUNT} unit from this holder; the contract does not enforce the allowance on transfer_from`,
+			actual: `a transfer_from of ${ATTEMPT_AMOUNT} by a spender with no allowance succeeded; the contract does not enforce the allowance on transfer_from`,
 			evidence: { txHash: reading.txHash, ledger: reading.ledger },
 			durationMs: elapsed(),
 		};
