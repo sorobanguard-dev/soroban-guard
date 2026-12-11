@@ -1,5 +1,7 @@
 import { nativeToScVal, type rpc } from "@stellar/stellar-sdk";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { allowanceCheck } from "../../../src/sep41/checks/allowance.ts";
+import { balanceCheck } from "../../../src/sep41/checks/balance.ts";
 import {
 	readAllowance,
 	readBalance,
@@ -166,6 +168,49 @@ describe("readBalance on a negative quantity", () => {
 		// a different run must still read as the first.
 		expect(ctx.soundness.firstNegative).toBeUndefined();
 	});
+});
+
+/**
+ * The read checks see a negative quantity first, before any write reads
+ * one. Their FAIL is that first finding, so a write meeting the same
+ * negative value afterwards cannot measure anything and must not FAIL the
+ * contract a second time for it.
+ */
+describe("a read check's negative finding", () => {
+	it.each([
+		["balance", balanceCheck],
+		["allowance", allowanceCheck],
+	] as const)(
+		"counts as the first one when %s() returns it",
+		async (method, check) => {
+			const ctx = writeCtx(sequencedServer([okResponse(-1n), okResponse(-1n)]));
+			const result = await check.run(ctx);
+			expect(result.status).toBe("FAIL");
+			expect(ctx.soundness.firstNegative).toContain(`${method}() returned -1`);
+
+			const owner = ctx.parties.owner.address;
+			const later =
+				method === "balance"
+					? await readBalance(ctx, owner)
+					: await readAllowance(ctx, owner, ctx.parties.spender.address);
+			expect(later.kind).toBe("no-answer");
+		},
+	);
+
+	it.each([
+		["balance", balanceCheck],
+		["allowance", allowanceCheck],
+	] as const)(
+		"is not repeated by %s() once the run has one",
+		async (method, check) => {
+			const ctx = writeCtx(sequencedServer([okResponse(-1n)]));
+			ctx.soundness.firstNegative = "balance() returned -1, which is negative";
+			const result = await check.run(ctx);
+			expect(result.status).toBe("UNVERIFIABLE");
+			expect(result.actual).toContain(`${method}() returned -1`);
+			expect(result.actual).toContain("already went negative");
+		},
+	);
 });
 
 /**

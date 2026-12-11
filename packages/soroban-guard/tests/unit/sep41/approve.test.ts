@@ -184,6 +184,41 @@ describe("approveCheck", () => {
 		expect(result.actual).not.toContain("accumulated");
 	});
 
+	// transfer_from and burn_from read the registry as "this run watched a
+	// grant land, so a refusal is the contract's answer". An approve that
+	// FAILed did not establish one, so it must not stay registered.
+	it.each([
+		["ignored after a coincidental first match", [1n, 1n, 1n]],
+		["accumulated on the first approval", [5n, 6n]],
+		["ignored on the confirmation", [0n, 1n, 1n]],
+	])("leaves no grant registered when approve was %s", async (_case, reads) => {
+		stubSubmit(APPLIED);
+		const ctx = writeCtx(
+			sequencedServer(reads.map((amount) => okResponse(amount))),
+		);
+		const result = await approveCheck.run(ctx);
+		expect(result.status).toBe("FAIL");
+		expect(ctx.establishedAllowances.size).toBe(0);
+	});
+
+	it("leaves no grant registered when the confirmation never settled", async () => {
+		vi.spyOn(invoke, "submitWrite")
+			.mockResolvedValueOnce(APPLIED)
+			.mockResolvedValueOnce({ kind: "timeout", txHash: "second" });
+		const ctx = writeCtx(sequencedServer([okResponse(1n), okResponse(1n)]));
+		expect((await approveCheck.run(ctx)).status).toBe("UNVERIFIABLE");
+		expect(ctx.establishedAllowances.size).toBe(0);
+	});
+
+	it("keeps the grant registered when approve PASSes", async () => {
+		stubSubmit(APPLIED);
+		const ctx = writeCtx(
+			sequencedServer([okResponse(0n), okResponse(1n), okResponse(2n)]),
+		);
+		expect((await approveCheck.run(ctx)).status).toBe("PASS");
+		expect(ctx.establishedAllowances.size).toBe(1);
+	});
+
 	it("FAILs a contract that adds to the allowance instead of replacing it", async () => {
 		stubSubmit(APPLIED);
 		const result = await approveCheck.run(
