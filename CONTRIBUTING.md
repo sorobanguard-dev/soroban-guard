@@ -168,3 +168,32 @@ npm publish /path/to/soroban-guard-X.Y.Z.tgz --ignore-scripts --access public
 After publishing, confirm `npm view soroban-guard dist-tags.latest` and run
 `npx --yes soroban-guard@X.Y.Z --version` from outside the workspace. The
 website's `/changelog` page is built from `CHANGELOG.md` on deploy.
+
+## If the release job fails after npm published
+
+Tell the cases apart by where the job stops:
+
+- A rerun finds the version already on npm at its first registry lookup
+  and skips the publish step. If the tarball packed in this run differs
+  byte for byte from the published one, the rerun fails the integrity
+  comparison with the "rerun repacked the tarball" message. The
+  published version on npm stands.
+- A mismatch after this run published the version, or a downloaded
+  artifact whose digest differs from the tested artifact, is an
+  integrity problem. Stop there, keep the GitHub release unpublished,
+  and investigate before publishing anything.
+
+For the rerun case, confirm the published version from outside the
+workspace, then finish the GitHub release by hand:
+
+```sh
+npm view soroban-guard@X.Y.Z dist.integrity
+npx --yes soroban-guard@X.Y.Z --version
+gh release edit vX.Y.Z --draft=false
+```
+
+Use the edit command when a draft release already exists on the tag.
+Create the release with generated notes when none exists: `gh release
+create vX.Y.Z --verify-tag --generate-notes`. A further rerun reaches
+the same integrity comparison and stops there again when the repacked
+tarball still differs, so finish the release by hand in this case.
