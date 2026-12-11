@@ -15,6 +15,25 @@ log, not here.
 
 ## [Unreleased]
 
+### Fixed
+
+- `transfer_from-expired` reads the standing allowance before its setup
+  approval and approves an amount it can tell apart from it, so an older
+  grant can no longer pass for the short-lived one. A token that ignores
+  the approval gets UNVERIFIABLE instead of a false FAIL; a correct token
+  still gets a verdict.
+- When a read right after a setup approval fails, `transfer_from`,
+  `burn_from` and `transfer_from-expired` keep the approval's transaction
+  hash and ledger in their evidence.
+- Refusals record the ledger they were seen at, so a refusal can be placed
+  in time without a transaction hash.
+- The browser checker refuses a signature that does not say which account
+  signed, so a run cannot measure one account while another signs.
+- The CLI redacts secret keys and its RPC URL in a result's before and
+  after values too, where a check can quote an error.
+- A spender account that cannot be funded no longer stops the run. The
+  CLI warns, and only the checks the spender signs report it.
+
 ## [0.5.3] — 2026-12-11
 
 ### Added
