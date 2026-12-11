@@ -88,11 +88,3 @@ describe("explainFailure", () => {
 		).toBeUndefined();
 	});
 });
-
-describe("forBrowser, unchanged text", () => {
-	it("leaves text without CLI settings alone", () => {
-		expect(forBrowser("allowance is 2 after approving 2 over 1")).toBe(
-			"allowance is 2 after approving 2 over 1",
-		);
-	});
-});

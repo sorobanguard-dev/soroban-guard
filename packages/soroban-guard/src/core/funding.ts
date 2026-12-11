@@ -62,11 +62,8 @@ function accountLedgerKey(publicKey: string): xdr.LedgerKey {
  * Plain-object rejects in other shapes are treated as unknown failures,
  * not absence: only the verified message counts.
  *
- * Verified against SDK 17.2.1 on testnet — an absent account rejects with:
- *
- *     instanceof Error : true
- *     message          : "failed to find an entry for key …"
- *     code             : undefined
+ * An absent account rejects with an `Error` whose message begins "failed
+ * to find an entry for key" and which carries no `code`.
  *
  * Note this differs from `getContractInstance`, which rejects with a plain
  * object carrying `code: 404` and no Error prototype (see spec.ts's

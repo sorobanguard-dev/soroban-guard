@@ -13,8 +13,7 @@ report:
 
 That covers a usage error (unknown flag, missing contract ID, extra
 positional, or `--help` alongside a positional), invalid input, a refused
-write, a contract that does not exist, and a setup failure, and it is a
-change from the empty report the setup-failure case used to print.
+write, a contract that does not exist, and a setup failure.
 `--help` and `--version` are requests, not errors: they print their text to
 stdout and exit 0 even with `--format json`. An unsupported `--format` value
 is plain text on stderr, because no format has been selected yet.

@@ -79,17 +79,21 @@ about the run, not about the contract. *Missing* is the operative word: a
 premise read that arrives carrying something impossible is a different
 case, and FAILs — see the paragraph below.
 
-**Unreadable is not the same as defective**, and the distinction decides
-the verdict wherever a balance or allowance is read. A read that simply did
-not arrive — no answer, an archived entry, a trustline the asset never
-granted — is UNVERIFIABLE, as above. A read that *did* arrive carrying
-something impossible — a negative quantity, a value that is not an `i128`,
-or a getter that trapped for no reason the asset explains — is the contract
-misbehaving, and **FAILs**, whether it was taken to establish a premise or
-to assert one. The reason is consistency: `sep41-balance` FAILs that same
-response, and one contract must not get two answers in a run.
+Unreadable and defective reads get different verdicts wherever a balance
+or allowance is read. A read that simply did not arrive — no answer, an
+archived entry, a trustline the asset never granted — is UNVERIFIABLE, as
+above. A read that *did* arrive carrying something impossible — a value
+that is not an `i128`, or a getter that trapped for no reason the asset
+explains — is the contract misbehaving, and FAILs, whether it was taken to
+establish a premise or to assert one.
 
-**Two inferences are value-based, not type-based.** A balance of exactly
+A negative quantity FAILs once. The first check that reads one, whether
+`sep41-balance`, `sep41-allowance` or a write establishing its premise,
+FAILs it; every later check that meets a negative value reports
+UNVERIFIABLE, because the contract's accounting can no longer be trusted
+and one missing bounds check should not read as many findings.
+
+Two inferences use observed values. A balance of exactly
 `i64::MAX` is read as the SAC issuer's sentinel, and a trap whose text
 matches the SAC host's trustline wording is downgraded to UNVERIFIABLE —
 both on the *value observed*, never on proof of what contract produced it.
@@ -202,8 +206,8 @@ Attempts a transfer of `-1` and **passes only when the contract refuses**.
 SEP-41 types amounts as `i128`, which is signed, so a negative value
 encodes cleanly and reaches the contract. The obvious implementation of one
 is a reversed transfer: `transfer(attacker, victim, -1)` debits the victim
-while the authorization check passes on the attacker — anyone can withdraw
-from anyone. On a FAIL the direction the balance moved names which bug it
+while the authorization check passes on the attacker, so the contract fails
+to reject a reversed transfer. On a FAIL the direction the balance moved names which bug it
 is: the holder gaining means the sign was honoured and the transfer ran
 backwards; the holder losing means the sign was discarded; an unchanged
 balance with the recipient's falling means a third party was debited.

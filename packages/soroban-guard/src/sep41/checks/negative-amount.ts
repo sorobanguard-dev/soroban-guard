@@ -7,7 +7,7 @@
  * reversed transfer: `transfer(attacker, victim, -1)` debits the victim
  * while naming the attacker as the source, so the authorization check
  * passes on the wrong party. A contract that subtracts without a sign check
- * hands anyone a withdrawal from anyone.
+ * treats the negative amount as a transfer in the opposite direction.
  *
  * Refusing is therefore required, not a preference — a negative amount is
  * not a smaller transfer, it is a transfer in the other direction, and the
