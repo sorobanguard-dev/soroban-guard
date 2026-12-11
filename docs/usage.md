@@ -7,6 +7,7 @@ details.
 - [Options](#options)
 - [Read-only runs](#read-only-runs)
 - [Reports](#reports)
+- [Running the suite from code](library.md)
 - [CLI progress](#cli-progress)
 - [Checking writes](#checking-writes)
 - [Exit codes](#exit-codes)
