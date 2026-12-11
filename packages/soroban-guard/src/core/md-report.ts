@@ -200,14 +200,14 @@ function evidenceLines(result: CheckResult): readonly string[] {
 
 export function renderMarkdownReport(input: MarkdownReportInput): string {
 	const lines: string[] = [
-		`# ${input.standard} Conformance Report`,
+		`# ${inline(input.standard)} Conformance Report`,
 		"",
 		`| | |`,
 		`| --- | --- |`,
-		`| Contract | \`${input.contractId}\` |`,
+		`| Contract | ${code(oneLine(input.contractId)).replace(/\|/g, "\\|")} |`,
 		// GFM removes `\` before `|` even inside a code span in a table cell.
 		`| Network | ${code(oneLine(input.rpcUrl).replace(/\|/g, "\\|"))} |`,
-		`| Run at | ${input.ranAt} |`,
+		`| Run at | ${inline(input.ranAt)} |`,
 		`| Checks | ${input.results.length} |`,
 		"",
 	];
