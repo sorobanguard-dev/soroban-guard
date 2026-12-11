@@ -97,7 +97,7 @@ if (cli === undefined || directory === undefined) {
 		"Usage: node scripts/signed-testnet.ts <cli-path> <output-directory>",
 	);
 }
-mkdirSync(directory);
+mkdirSync(directory, { recursive: true });
 const server = new rpc.Server(RPC_URL, { timeout: RPC_TIMEOUT_MS });
 const owner = Keypair.random();
 const spender = Keypair.random();
