@@ -186,11 +186,14 @@ export async function walletNetwork(): Promise<{
  * resulting verdicts would describe the contract, wrongly.
  */
 function requireSigner(signerAddress: unknown, address: string): void {
-	if (
-		typeof signerAddress === "string" &&
-		signerAddress !== "" &&
-		signerAddress !== address
-	) {
+	// A signature that does not name its signer cannot be checked, so it is
+	// refused rather than trusted.
+	if (typeof signerAddress !== "string" || signerAddress === "") {
+		throw new WalletError(
+			"Varial did not say which account signed, so the run cannot confirm it is still the connected one. Update Varial, reconnect and run again.",
+		);
+	}
+	if (signerAddress !== address) {
 		throw new WalletError(
 			`Varial signed as ${signerAddress}. Switch back to the connected account ${address}, or reconnect and run again.`,
 		);
