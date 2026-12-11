@@ -17,4 +17,4 @@ body:
     attributes:
       label: soroban-guard version (optional)
       description: The output of `soroban-guard --version`, if this is about a specific release.
-      placeholder: 0.5.2
+      placeholder: 0.5.3
