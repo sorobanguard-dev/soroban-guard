@@ -53,6 +53,11 @@ describe("conformance table", () => {
 			for (const id of recorded) {
 				expect(run.cells[id]?.txHash, id).toMatch(/^[0-9a-f]{64}$/);
 			}
+			for (const id of ["sep41-transfer", "sep41-approve", "sep41-burn"]) {
+				if (run.cells[id]?.status === "PASS") {
+					expect(run.cells[id]?.txHash, id).toBeDefined();
+				}
+			}
 		},
 	);
 
