@@ -70,9 +70,12 @@ export interface RunRequest {
 	 * Who signs as the holder. The connected wallet when absent, which is
 	 * every real use; supplying a key instead lets the exact browser path —
 	 * throwaway spender, faucet, all sixteen checks — be exercised from a
-	 * script, with nothing standing in for it but the popup.
+	 * script, with nothing standing in for it but the popup. `null` holds
+	 * no signer at all: a reads-only run, where the write checks report
+	 * UNVERIFIABLE for the missing key, nothing is signed, and no second
+	 * account is funded or trustlined for the spender.
 	 */
-	readonly ownerSigner?: Signer;
+	readonly ownerSigner?: Signer | null;
 	/**
 	 * The oldest ledger the run's simulations, and the balances and signers'
 	 * sequence numbers it reads, must describe, because an earlier
@@ -883,18 +886,37 @@ export async function runChecks(
 	const source = await server.getAccount(request.ownerAddress);
 
 	const signer =
-		request.ownerSigner ??
-		freighterSigner(request.ownerAddress, request.networkPassphrase);
+		request.ownerSigner === null
+			? undefined
+			: (request.ownerSigner ??
+				freighterSigner(request.ownerAddress, request.networkPassphrase));
 
-	const spender = await spenderParty(
-		request,
-		server,
-		source,
-		// An asset contract by its executable, not by a spec that could not
-		// be read: WASM whose spec cannot be read is a custom token.
-		inspected.kind === "native" && inspected.stellarAsset,
-		onStage,
-	);
+	// A reads-only run sets up no second account either: funding one (or
+	// trustlining it) would write, and its keypair would sign. The spender
+	// is a keyless generated address instead — the shape a failed setup
+	// leaves — or the counterparty the visitor named, which reads can
+	// still describe.
+	const namedSpender = request.spenderAddress?.trim();
+	const spender =
+		request.ownerSigner === null
+			? {
+					party:
+						namedSpender !== undefined && namedSpender !== ""
+							? { address: namedSpender, isThrowaway: false }
+							: {
+									address: Keypair.random().publicKey(),
+									isThrowaway: true,
+								},
+				}
+			: await spenderParty(
+					request,
+					server,
+					source,
+					// An asset contract by its executable, not by a spec that could not
+					// be read: WASM whose spec cannot be read is a custom token.
+					inspected.kind === "native" && inspected.stellarAsset,
+					onStage,
+				);
 	// The setup's own transactions count like the suite's writes: every read
 	// after them must describe state from the ledger they landed in, or after.
 	// So does the ledger the request names, past which an earlier run's
@@ -912,7 +934,7 @@ export async function runChecks(
 		parties: {
 			owner: {
 				address: request.ownerAddress,
-				signer,
+				...(signer === undefined ? {} : { signer }),
 				isThrowaway: false,
 			},
 			spender: spender.party,

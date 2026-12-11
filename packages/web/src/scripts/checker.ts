@@ -525,7 +525,7 @@ async function showSettlement(
 		} else {
 			setWalletState(
 				`${name} ${txHash} did not go through: ${settlement.failed}.`,
-				"ready",
+				"error",
 			);
 		}
 		return;
@@ -547,16 +547,34 @@ async function showSettlement(
 	);
 }
 
+const CONTRACT_HINT = "contract-hint";
+const SPENDER_HINT = "spender-hint";
+
+/**
+ * Tie a field's invalid state to the error text in `#wallet-state`, so a
+ * focused field announces why it is invalid; a valid field points back at
+ * its own hint.
+ */
+function markInvalid(input: HTMLInputElement, hint: string): void {
+	input.setAttribute("aria-invalid", "true");
+	input.setAttribute("aria-describedby", `${hint} ${REQUIRED_IDS.walletState}`);
+}
+
+function markValid(input: HTMLInputElement, hint: string): void {
+	input.removeAttribute("aria-invalid");
+	input.setAttribute("aria-describedby", hint);
+}
+
 // Typing an address is half the precondition, so the button tracks it.
 contractInput.addEventListener("input", () => {
-	contractInput.removeAttribute("aria-invalid");
+	markValid(contractInput, CONTRACT_HINT);
 	refreshRunButton();
 	refreshFaucet();
 	// The likeliest wrong paste for a classic asset: its issuer's G-address
 	// sits right beside it everywhere the asset is listed, and it is the
 	// same length. A greyed-out button said nothing about why.
 	if (looksLikeAccountId(contractInput.value)) {
-		contractInput.setAttribute("aria-invalid", "true");
+		markInvalid(contractInput, CONTRACT_HINT);
 		setWalletState(
 			"That is an account address (it starts with G), not a token contract. A token's contract ID starts with C — for a classic asset like USDC, use its Stellar Asset Contract ID, not the issuer's address.",
 			"error",
@@ -586,7 +604,12 @@ faucetButton.addEventListener("click", async () => {
 	const open = waitingOn?.kind === "claim" ? waitingOn : undefined;
 	const blocked = open === undefined ? blockedBy() : busy();
 	const holder = open?.holder ?? connected;
-	if (blocked !== undefined || holder === null) {
+	if (holder === null) {
+		setWalletState("Connect Varial before claiming test tokens.", "error");
+		return;
+	}
+	if (blocked !== undefined) {
+		setWalletState(blocked, "error");
 		return;
 	}
 	claiming = true;
@@ -631,13 +654,39 @@ faucetButton.addEventListener("click", async () => {
 	}
 });
 
+const WALLET_NETWORK_TIMEOUT_MS = 5_000;
+
+/**
+ * `walletNetwork()` with a deadline: a removed or unresponsive extension
+ * never answers, and the run would wait forever. The timeout reports the
+ * same wallet-missing error the install path does.
+ */
+async function walletNetworkInTime() {
+	let timer: ReturnType<typeof setTimeout> | undefined;
+	try {
+		return await Promise.race([
+			walletNetwork(),
+			new Promise<never>((_resolve, reject) => {
+				timer = setTimeout(
+					() => reject(new WalletError(WALLET_MISSING)),
+					WALLET_NETWORK_TIMEOUT_MS,
+				);
+			}),
+		]);
+	} finally {
+		if (timer !== undefined) {
+			clearTimeout(timer);
+		}
+	}
+}
+
 /**
  * A wallet on the wrong network would sign transactions this page then
  * submits to testnet, which fails in a way that looks like a contract
  * problem. Refusing here keeps that out of the report.
  */
 async function requireTestnet(): Promise<void> {
-	const network = await walletNetwork();
+	const network = await walletNetworkInTime();
 	if (network.networkPassphrase !== TESTNET_PASSPHRASE) {
 		throw new WalletError(
 			`Varial is on ${network.network}. Switch it to Testnet before signing.`,
@@ -796,18 +845,41 @@ function renderRow(result: CheckResult): HTMLLIElement {
 
 	// A transaction hash is the one piece of evidence a reader can take to
 	// an explorer and check for themselves, so it is a link rather than text.
-	const handle = result.evidence.txHash;
-	if (handle !== undefined && handle !== "") {
-		const txTerm = document.createElement("dt");
-		txTerm.textContent = "TRANSACTION";
-		const txValue = document.createElement("dd");
+	const appendTransaction = (label: string, handle: string): void => {
+		const term = document.createElement("dt");
+		term.textContent = label;
+		const value = document.createElement("dd");
 		const link = document.createElement("a");
 		link.href = `https://stellar.expert/explorer/testnet/tx/${handle}`;
 		link.rel = "noopener noreferrer";
 		link.target = "_blank";
 		link.textContent = handle;
-		txValue.append(link);
-		list.append(txTerm, txValue);
+		value.append(link);
+		list.append(term, value);
+	};
+	const handle = result.evidence.txHash;
+	if (handle !== undefined && handle !== "") {
+		appendTransaction("TRANSACTION", handle);
+	}
+	const confirming = result.evidence.confirmTxHash;
+	if (confirming !== undefined && confirming !== "") {
+		appendTransaction("CONFIRM TRANSACTION", confirming);
+	}
+	if (result.evidence.confirmLedger !== undefined) {
+		const term = document.createElement("dt");
+		term.textContent = "CONFIRM LEDGER";
+		const value = document.createElement("dd");
+		value.textContent = String(result.evidence.confirmLedger);
+		list.append(term, value);
+	}
+	for (const [key, value] of Object.entries(
+		result.evidence.confirmAfter ?? {},
+	)) {
+		const term = document.createElement("dt");
+		term.textContent = `${key} (confirm after, base units)`;
+		const confirmed = document.createElement("dd");
+		confirmed.textContent = value;
+		list.append(term, confirmed);
 	}
 
 	// The same link the recorded rows carry: from a live verdict to the
@@ -925,25 +997,25 @@ form.addEventListener("submit", async (event) => {
 
 	const contractId = contractInput.value.trim();
 	if (!looksLikeContractId(contractId)) {
-		contractInput.setAttribute("aria-invalid", "true");
+		markInvalid(contractInput, CONTRACT_HINT);
 		setWalletState(
 			"That does not look like a contract id — 56 characters beginning with C.",
 			"error",
 		);
 		return;
 	}
-	contractInput.removeAttribute("aria-invalid");
+	markValid(contractInput, CONTRACT_HINT);
 
 	const spenderRaw = spenderInput.value.trim();
 	if (spenderRaw !== "" && !looksLikeAccountId(spenderRaw)) {
-		spenderInput.setAttribute("aria-invalid", "true");
+		markInvalid(spenderInput, SPENDER_HINT);
 		setWalletState(
 			"The counterparty must be an account address — 56 characters beginning with G — or empty.",
 			"error",
 		);
 		return;
 	}
-	spenderInput.removeAttribute("aria-invalid");
+	markValid(spenderInput, SPENDER_HINT);
 
 	// Starting the suite discards the temporary key and its recovery action.
 	const owing = owed.pending();
@@ -977,6 +1049,9 @@ form.addEventListener("submit", async (event) => {
 	lastResults = [];
 	lastRanAt = "";
 	ranAgainst = contractId;
+	// The selected text a blocked copy left behind is the old report's,
+	// so a new run takes it down with the results it replaces.
+	removeCopyFallback();
 
 	try {
 		// The wallet's network is checked at connect time, but a visitor can
@@ -1051,14 +1126,17 @@ form.addEventListener("submit", async (event) => {
 			report.hidden = true;
 			progress.textContent = "";
 			setWalletState(
-				"This wallet holds none of this token, so the eleven checks that write cannot run. For a full run, press “Use the demo token” above — its faucet gives any wallet what a run needs. Or press Run again to run the reads only.",
+				"This wallet holds none of this token, so the eleven checks that write cannot run. For a full run, press “Use the demo token” above — its faucet gives any wallet what a run needs. Or press Run again to run the reads only: nothing will be signed, no second account will be set up, and the write checks will report the missing signing key.",
 				"error",
 			);
 			return;
 		}
-		if (held === 0n) {
+		// Held none of the token and confirmed above: the reads run with no
+		// holder signer and no second account set up, so nothing is signed.
+		const readsOnly = held === 0n;
+		if (readsOnly) {
 			progress.textContent =
-				"Running the reads only — this wallet holds none of this token.";
+				"Running the reads only — nothing will be signed, and this wallet holds none of this token.";
 		}
 
 		// An address that names nothing is a usage error, not a verdict, and
@@ -1085,10 +1163,13 @@ form.addEventListener("submit", async (event) => {
 				...target,
 				inspected,
 				ownerAddress: signingAs,
+				...(readsOnly ? { ownerSigner: null } : {}),
 				...(spenderRaw === "" ? {} : { spenderAddress: spenderRaw }),
 			},
 			(completed, total) => {
-				progress.textContent = `${completed} of ${total} checks complete. Approve each wallet prompt in Varial.`;
+				progress.textContent = readsOnly
+					? `${completed} of ${total} checks complete.`
+					: `${completed} of ${total} checks complete. Approve each wallet prompt in Varial.`;
 			},
 			(stage) => {
 				progress.textContent = stage;
@@ -1153,15 +1234,48 @@ form.addEventListener("submit", async (event) => {
 	}
 });
 
+/** The one field a blocked copy leaves selected, reused by the next one. */
+let copyFallback: HTMLTextAreaElement | undefined;
+
+/** Take the blocked-copy field down and forget it, so the next one is fresh. */
+function removeCopyFallback(): void {
+	if (copyFallback !== undefined) {
+		copyFallback.remove();
+		copyFallback = undefined;
+	}
+}
+
 async function copy(text: string, button: HTMLButtonElement): Promise<void> {
 	const original = button.textContent ?? "";
 	try {
 		await navigator.clipboard.writeText(text);
+		removeCopyFallback();
 		button.textContent = "Copied";
+		setWalletState("Copied the report to the clipboard.", "ready");
 	} catch {
-		// Clipboard access is denied in some contexts, and silently doing
-		// nothing would read as a broken button.
-		button.textContent = "Copy blocked";
+		// Clipboard access is denied in some contexts. Leave the text
+		// selected in a field the visitor can copy from, the way the
+		// command buttons fall back to a selection. The field is created
+		// and appended once; later blocked copies only refill it.
+		if (copyFallback === undefined) {
+			copyFallback = document.createElement("textarea");
+			copyFallback.setAttribute("readonly", "");
+			copyFallback.style.position = "fixed";
+			copyFallback.style.bottom = "1rem";
+			copyFallback.style.left = "1rem";
+			copyFallback.style.width = "min(90vw, 40rem)";
+			copyFallback.style.height = "12rem";
+			copyFallback.style.zIndex = "10";
+			document.body.append(copyFallback);
+		}
+		const area = copyFallback;
+		area.value = text;
+		area.select();
+		button.textContent = "Selected";
+		setWalletState(
+			"Clipboard access was blocked. The report text is selected in the field below; press your browser's copy shortcut.",
+			"error",
+		);
 	}
 	setTimeout(() => {
 		button.textContent = original;
