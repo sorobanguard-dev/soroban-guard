@@ -23,6 +23,7 @@
  * `_from` checks to treat an expired grant as fresh.
  */
 import type { Account } from "@stellar/stellar-sdk";
+import { errorText } from "../../core/error-text.ts";
 import { addressArg, amountArg } from "../../core/invoke.ts";
 import type { CheckResult } from "../../core/types.ts";
 import type { Sep41Context } from "../context.ts";
@@ -226,13 +227,37 @@ export const expiredAllowanceCheck = {
 			);
 		}
 
+		// A grant already in place could stand in for the one built below: a
+		// token that ignores approve would leave it there, and the spend
+		// after the wait would use it. Its success would then be blamed on
+		// expiry. Reading it first lets the read-back tell the two apart.
+		const prior = await readAllowance(ctx, owner.address, spender.address);
+		if (prior.kind === "defect") {
+			return failed(
+				`${prior.detail}; the premise cannot be established`,
+				elapsed(),
+				prior.error === "" ? {} : { error: prior.error },
+			);
+		}
+		if (prior.kind !== "value") {
+			return unverifiable(
+				`allowance unreadable (${prior.detail}); a standing grant could not be ruled out`,
+				elapsed(),
+			);
+		}
+		// The amount approved must differ from the standing one, or the
+		// read-back could not show which grant is in place. One more than the
+		// spend does that; the spend itself stays at SPEND_AMOUNT.
+		const approveAmount =
+			prior.amount === SPEND_AMOUNT ? SPEND_AMOUNT + 1n : SPEND_AMOUNT;
+
 		// Setup: a grant built to lapse. A failure here says nothing about
 		// transfer_from, so it never reaches a verdict.
 		const latest = await ctx.server.getLatestLedger();
 		const expiresAt = latest.sequence + SHORT_LIFETIME_LEDGERS;
 		const approval = await submitApproval(
 			ctx,
-			SPEND_AMOUNT,
+			approveAmount,
 			latest.sequence,
 			SHORT_LIFETIME_LEDGERS,
 			// Never registered. The registry means "fresh, so a refusal is
@@ -256,7 +281,22 @@ export const expiredAllowanceCheck = {
 		// contract would be credited with honouring a deadline it does not
 		// implement. SEP-41 reports an absent allowance and an expired one
 		// identically, as zero, so only reading it back distinguishes them.
-		const granted = await readAllowance(ctx, owner.address, spender.address);
+		let granted: QuantityRead;
+		try {
+			granted = await readAllowance(ctx, owner.address, spender.address);
+		} catch (error) {
+			// The setup approval landed, so a failed read keeps its receipt:
+			// a reader can still find the transaction it settled.
+			return unverifiable(
+				"the setup approval applied, but reading the allowance back failed",
+				elapsed(),
+				{
+					txHash: approval.txHash,
+					ledger: approval.ledger,
+					error: errorText(error),
+				},
+			);
+		}
 		if (granted.kind === "defect") {
 			return failed(
 				`${granted.detail}; the grant cannot be confirmed`,
@@ -264,10 +304,12 @@ export const expiredAllowanceCheck = {
 				granted.error === "" ? {} : { error: granted.error },
 			);
 		}
-		if (granted.kind !== "value" || granted.amount < SPEND_AMOUNT) {
+		if (granted.kind !== "value" || granted.amount !== approveAmount) {
 			return unverifiable(
 				granted.kind === "value"
-					? `approve was accepted but allowance() reports ${granted.amount}, so there is no live grant to expire; the spend would be refused for having none rather than for the deadline`
+					? granted.amount < SPEND_AMOUNT
+						? `approve was accepted but allowance() reports ${granted.amount}, so there is no live grant to expire; the spend would be refused for having none rather than for the deadline`
+						: `approve of ${approveAmount} was accepted but allowance() reports ${granted.amount}, so the grant in place may not be the short-lived one, and the spend could use an older grant`
 					: `approve was accepted but the allowance could not be read back (${granted.detail}), so it is unknown whether a grant exists to expire`,
 				elapsed(),
 			);

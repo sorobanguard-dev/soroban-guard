@@ -291,6 +291,14 @@ the deadline leaves every approval permanent: a spender authorized once
 can return later and spend again. No read distinguishes the two, because
 `allowance()` returns the amount alone and never the ledger it dies at.
 
+It reads the standing allowance first. A grant already in place could
+stand in for the short one: a token that ignores `approve` would leave it
+there, and the spend after the wait would use it. So the check approves an
+amount the read-back can tell apart: 1, or 2 when a grant of 1 is already
+standing. It goes on only when the read-back equals that amount, and
+reports UNVERIFIABLE when the token ignored, added to or capped the
+approval.
+
 Every read after the wait, and the spend's simulation, comes from the
 ledger the wait observed or a later one. A refusal counts only when one
 ledger shows the spend refused by the contract, the holder holding enough
