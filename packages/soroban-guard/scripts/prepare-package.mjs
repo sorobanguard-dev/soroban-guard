@@ -13,10 +13,13 @@ import { absoluteLinks } from "./readme-links.ts";
 const pkg = fileURLToPath(new URL("..", import.meta.url));
 const root = fileURLToPath(new URL("../../..", import.meta.url));
 const REPO = "https://github.com/sorobanguard-dev/soroban-guard/blob/main/";
+const RAW =
+	"https://raw.githubusercontent.com/sorobanguard-dev/soroban-guard/main/";
 
 const { text, changed } = absoluteLinks(
 	readFileSync(`${root}README.md`, "utf8"),
 	REPO,
+	RAW,
 );
 
 writeFileSync(`${pkg}README.md`, text);
