@@ -102,6 +102,19 @@ describe("fromReport refuses a report it could misstate", () => {
 		);
 	});
 
+	it.each(["skipped", "notImplemented"] as const)(
+		"a summary that disagrees on %s",
+		(field) => {
+			const lying = {
+				...set,
+				summary: { ...set.summary, [field]: set.summary[field] + 1 },
+			};
+			expect(() => fromReport(COLUMN, lying)).toThrow(
+				/summary that disagrees with its own rows/,
+			);
+		},
+	);
+
 	it("an exit code its rows do not give", () => {
 		const edited = { ...set, exitCode: set.exitCode === 0 ? 1 : 0 };
 		expect(() => fromReport(COLUMN, edited)).toThrow(/but its rows give/);

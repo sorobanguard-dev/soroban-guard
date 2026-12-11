@@ -63,6 +63,8 @@ interface Report {
 		readonly pass: number;
 		readonly fail: number;
 		readonly unverifiable: number;
+		readonly skipped: number;
+		readonly notImplemented: number;
 	};
 	readonly results: readonly {
 		readonly id: string;
@@ -101,6 +103,8 @@ export interface ConformanceRun {
 	readonly pass: number;
 	readonly fail: number;
 	readonly unverifiable: number;
+	readonly skipped: number;
+	readonly notImplemented: number;
 	readonly cells: Readonly<Record<string, Cell>>;
 }
 
@@ -158,13 +162,17 @@ export function fromReport(
 		pass: count("PASS"),
 		fail: count("FAIL"),
 		unverifiable: count("UNVERIFIABLE"),
+		skipped: count("SKIPPED"),
+		notImplemented: count("NOT_IMPLEMENTED"),
 	};
 	const { summary } = report;
 	if (
 		summary.total !== ids.length ||
 		summary.pass !== tally.pass ||
 		summary.fail !== tally.fail ||
-		summary.unverifiable !== tally.unverifiable
+		summary.unverifiable !== tally.unverifiable ||
+		summary.skipped !== tally.skipped ||
+		summary.notImplemented !== tally.notImplemented
 	) {
 		fail("has a summary that disagrees with its own rows");
 	}

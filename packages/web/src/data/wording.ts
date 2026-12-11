@@ -65,11 +65,13 @@ const REWRITES: readonly (readonly [RegExp, string])[] = [
 /**
  * What a network refusal code means for the person holding the wallet.
  *
- * When the network rejects a signed transaction, the SDK's error is a
- * generic first line followed by a JSON dump whose `result` field is the
- * real reason — `tx_insufficient_balance` for a wallet sitting on exactly
- * its reserve, which is what a visitor first hit here. The dump is kept in
- * the row's drawer; this is the sentence on the row.
+ * When the network rejects a signed transaction, the reason arrives in
+ * one of two shapes: the SDK error's JSON dump carries it in its `result`
+ * field as `tx_insufficient_balance` — a wallet sitting on exactly its
+ * reserve, which is what a visitor first hit here — and a declined send
+ * names it in camelCase, as `ERROR: txInsufficientFee`. Both are read
+ * below and matched against the snake_case keys. The full error is kept
+ * in the row's drawer; this is the sentence on the row.
  */
 const NETWORK_REFUSALS: Readonly<Record<string, string>> = {
 	tx_insufficient_balance:
@@ -92,8 +94,27 @@ const NETWORK_REFUSALS: Readonly<Record<string, string>> = {
  * otherwise, so the caller falls back to the error's own first line.
  */
 export function explainFailure(error: string): string | undefined {
-	const code = /"result":\s*"(tx_[a-z_]+)"/.exec(error)?.[1];
-	return code === undefined ? undefined : NETWORK_REFUSALS[code];
+	const coded = /"result":\s*"(tx_[a-z_]+|tx[A-Z][A-Za-z]*)"/.exec(error)?.[1];
+	const candidates =
+		coded === undefined
+			? [...error.matchAll(/\b(tx_[a-z_]+|tx[A-Z][A-Za-z]*)\b/g)].map(
+					(match) => match[1],
+				)
+			: [coded];
+	for (const candidate of candidates) {
+		if (candidate === undefined) {
+			continue;
+		}
+		const snake = candidate
+			.replace(/([A-Z]+)([A-Z][a-z])/g, "$1_$2")
+			.replace(/([a-z0-9])([A-Z])/g, "$1_$2")
+			.toLowerCase();
+		const explanation = NETWORK_REFUSALS[snake];
+		if (explanation !== undefined) {
+			return explanation;
+		}
+	}
+	return undefined;
 }
 
 export function forBrowser(text: string): string {
