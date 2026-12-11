@@ -523,6 +523,47 @@ describe.each(["OWNER", "SPENDER"])("cli %s keys", (role) => {
 });
 
 describe("cli write consent", () => {
+	// Funding the spender can fail where no faucet exists. That costs the
+	// four checks the spender signs, not the run: the rest still report.
+	it("still reports when the spender cannot be funded", () => {
+		const source = `
+			import { Keypair, rpc, SorobanDataBuilder, xdr } from ${JSON.stringify(import.meta.resolve("@stellar/stellar-sdk"))};
+			const xdrOf = (key) => { try { return key.toXDR("base64"); } catch { return xdr.LedgerKey.toXDR(key).toString("base64"); } };
+			const spender = xdrOf(xdr.LedgerKey.account(new xdr.LedgerKeyAccount({ accountId: Keypair.fromSecret(process.env.SPENDER_SECRET).xdrPublicKey() })));
+			rpc.Server.prototype.getContractInstance = async () => ({ executable: xdr.ContractExecutable.contractExecutableStellarAsset() });
+			rpc.Server.prototype.getLedgerEntry = async (key) => {
+				if (xdrOf(key) === spender) throw new Error("failed to find an entry for key");
+				return { val: { type: "account", account: { seqNum: 1n } }, lastModifiedLedgerSeq: 5 };
+			};
+			rpc.Server.prototype.fundAddress = async () => { throw new Error("No friendbot URL configured for current network"); };
+			rpc.Server.prototype.simulateTransaction = async () => ({
+				_parsed: true, latestLedger: 100, events: [], transactionData: new SorobanDataBuilder(),
+				result: { retval: xdr.ScVal.scvVoid() },
+			});
+		`;
+		const preload = `data:text/javascript;base64,${Buffer.from(source).toString("base64")}`;
+		const { out } = run(
+			[
+				CONTRACT,
+				"--format",
+				"json",
+				"--rpc-url",
+				"https://mainnet.sorobanrpc.com",
+				"--passphrase",
+				Networks.PUBLIC,
+				"--allow-non-testnet-write",
+			],
+			{
+				OWNER_SECRET: Keypair.random().secret(),
+				SPENDER_SECRET: Keypair.random().secret(),
+			},
+			preload,
+		);
+		const report = JSON.parse(out);
+		expect(report.schema).toBe("soroban-guard/report@1");
+		expect(report.summary.total).toBe(16);
+	});
+
 	// Funding creates an account, which is a write. A read-only run outside
 	// the write-safe networks must not ask any faucet for one; when the
 	// holder does not exist it says how to name one that does.
