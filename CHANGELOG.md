@@ -57,8 +57,8 @@ log, not here.
   `transfer_from` and `burn_from` cannot blame a refusal on it.
 - A read-only run asks a faucet for an account only where the CLI may
   write: Testnet, Futurenet or standalone, or another network with
-  `--allow-non-testnet-write`, and only on an endpoint that serves the
-  network the passphrase names. Elsewhere a missing holder account is
+  `--allow-non-testnet-write`, and never on a known public RPC endpoint
+  that serves a different network. Elsewhere a missing holder account is
   reported with a pointer to `OWNER_ADDRESS`.
 - The loaded `OWNER_SECRET` and `SPENDER_SECRET` are removed from output by
   value as well as by pattern.
