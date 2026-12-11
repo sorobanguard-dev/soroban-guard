@@ -1,6 +1,6 @@
 {
 	"name": "@soroban-guard/web",
-	"version": "0.5.2",
+	"version": "0.5.3",
 	"private": true,
 	"description": "soroban-guard website and an in-browser runner for SEP-41 checks signed with Varial",
 	"license": "Apache-2.0",

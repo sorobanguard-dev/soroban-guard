@@ -15,10 +15,16 @@ log, not here.
 
 ## [Unreleased]
 
+## [0.5.3] — 2026-12-11
+
+### Added
+
+- `--details` shows every check in the interactive terminal report.
+
 ### Changed
 
-- Interactive CLI reports open with the verdict and show findings, unassessed
-  checks, or evidence highlights. Use `--details` to see every check.
+- CLI and browser reports lead with the verdict and highlight findings or
+  evidence. An interface-only result explains that token behavior is unverified.
 - `approve` confirms with a second approval from any starting allowance, and
   keeps the first approval's receipt alongside the confirmation's on every
   outcome (`confirmTxHash`, `confirmLedger`, `confirmAfter`).
@@ -39,12 +45,20 @@ log, not here.
 - The browser checker's recorded report is keyboard- and screen-reader
   usable: native disclosures work without JavaScript, each row names its
   verdict, and every disclosure button names its check.
-- Every web page has a skip link to its main content, a run moves focus to
-  its result, and the animated terminal keeps a readable copy for assistive
-  technology.
-- The counterparty field sits under Advanced, a missing wallet links to its
-  install page, and a contract that does not exist is reported before any
-  account is funded.
+- Every web page has a skip link to its main content, and the animated
+  terminal keeps a readable copy for assistive technology.
+- The counterparty field sits under Advanced, and a missing wallet links to
+  its install page.
+- The quickstart links signed Testnet reports and documents read-only runs
+  on Mainnet with funded public accounts.
+- The README and the npm page open with a recorded signed run, pictured
+  from its own report, and link the transactions it recorded. The full
+  usage guide moved to `docs/usage.md`, with every option and environment
+  variable listed.
+- The browser checker says that the temporary spender account's key lives
+  only in the tab, and that the tab must stay open until the send-back
+  finishes.
+- Built on Stellar SDK 17.5.0.
 
 ### Fixed
 
@@ -66,9 +80,9 @@ log, not here.
   characters before they are shown or copied.
 - Markdown reports escape the standard, contract and run time in their
   header.
-- A `transfer_from-unauthorized` FAIL states what the check observed: the
-  contract does not enforce the allowance on `transfer_from`. It no longer
-  claims that any address can take from any holder.
+- A `transfer_from-unauthorized` FAIL says the unauthorized `transfer_from`
+  succeeded, which is what the check observes. It no longer claims that
+  any address can take from any holder.
 - `burn_from` reports UNVERIFIABLE when the spender is the asset issuer,
   whose `i64::MAX` balance cannot show the burn left it untouched.
 - Markdown reports count passing checks against every row instead of
@@ -77,7 +91,7 @@ log, not here.
   credentials embedded in it cannot reach stdout, stderr or logs.
 - Rejected argument values and network passphrases are never repeated in
   errors; a Stellar secret seed is replaced with a fixed placeholder
-  wherever it would have been printed.
+  in errors and reports.
 - Long error messages are written completely before the process exits,
   instead of being cut at the pipe buffer.
 - A contract that does not exist is reported before the browser checker
@@ -88,6 +102,17 @@ log, not here.
   keeps it.
 - Connect links a missing wallet to its install page, as the initial
   detection does.
+- Terminal control characters are stripped from report text, and Markdown
+  is escaped in check descriptions and diagnostics.
+- A SEP-41 member counts as covered only when its base check runs. A
+  variant alone leaves that member unassessed.
+- An RPC error that arrives as a plain object keeps its message.
+- A negative-transfer finding no longer claims that anyone can withdraw
+  from anyone. It describes the balance change it observed.
+- A browser run reports a contract that does not exist before any account
+  is funded.
+- The site publishes `sitemap.xml` for its canonical pages, and
+  `robots.txt` points to it.
 
 ## [0.5.2] — 2026-12-01
 
