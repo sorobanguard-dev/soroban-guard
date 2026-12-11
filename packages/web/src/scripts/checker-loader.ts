@@ -15,6 +15,7 @@
  * themselves after the first hit.
  */
 import { REQUIRED_IDS } from "./checker-ids.ts";
+import { checkerLoad, checkerLoadFailureMessage } from "./checker-load.ts";
 
 const section = document.getElementById(REQUIRED_IDS.section);
 if (section === null) {
@@ -26,52 +27,19 @@ if (section === null) {
 	);
 }
 
-let loading: Promise<unknown> | null = null;
-let ready = false;
-
-/*
- * A failed download says so and clears the cached promise, so a later
- * click can try again. The status line also offers a reload because a
- * browser caches a failed module import by URL. The error itself goes to
- * the console.
- */
-function loadChecker(): Promise<unknown> {
-	loading ??= import("./checker.ts").then(
-		(module) => {
-			ready = true;
-			return module;
-		},
-		(error: unknown) => {
-			loading = null;
-			// The reason goes to the console: the status line is for the
-			// visitor, and without this the failure would leave no trace.
-			console.error("soroban-guard: the checker failed to load", error);
-			const state = document.getElementById(REQUIRED_IDS.walletState);
-			if (state !== null) {
-				// A missing element is a markup bug, and blaming the connection
-				// would send the visitor to fix the wrong thing. Anything else
-				// is usually the download itself.
-				const missing =
-					error instanceof Error &&
-					error.message.startsWith("missing element:");
-				// A retry can work after a transient failure, but a browser may
-				// cache a failed module import for its URL, so the message also
-				// offers a reload.
-				state.textContent = missing
-					? "The checker could not start: part of the page is missing. Reload after the site is updated."
-					: "The checker could not load. Check your connection and reload the page.";
-				state.dataset.tone = "error";
-			}
-			throw error;
-		},
-	);
-	return loading;
-}
-
-/** Start loading; a failure is already reported on the page. */
-function preload(): void {
-	loadChecker().catch(() => undefined);
-}
+const loader = checkerLoad(
+	() => import("./checker.ts"),
+	(error) => {
+		// The reason goes to the console: the status line is for the
+		// visitor, and without this the failure would leave no trace.
+		console.error("soroban-guard: the checker failed to load", error);
+		const state = document.getElementById(REQUIRED_IDS.walletState);
+		if (state !== null) {
+			state.textContent = checkerLoadFailureMessage(error);
+			state.dataset.tone = "error";
+		}
+	},
+);
 
 if (section !== null) {
 	/*
@@ -85,27 +53,15 @@ if (section !== null) {
 	section.addEventListener(
 		"click",
 		(event) => {
-			if (ready) {
-				return;
-			}
 			const button = (event.target as Element | null)?.closest("button");
-			if (button === null || button === undefined) {
-				return;
-			}
-			event.preventDefault();
-			event.stopPropagation();
-			// On failure the status line already explains; nothing to replay.
-			loadChecker().then(
-				() => button.click(),
-				() => undefined,
-			);
+			loader.heldClick(button, event);
 		},
 		{ capture: true },
 	);
 
 	// Reaching for any control is an unambiguous intent to use it.
 	for (const event of ["pointerdown", "focusin", "keydown"] as const) {
-		section.addEventListener(event, preload, { once: true });
+		section.addEventListener(event, () => loader.preload(), { once: true });
 	}
 
 	// Scrolling it into view means the controls are about to be usable, so
@@ -114,11 +70,11 @@ if (section !== null) {
 		const observer = new IntersectionObserver((entries) => {
 			if (entries.some((entry) => entry.isIntersecting)) {
 				observer.disconnect();
-				preload();
+				loader.preload();
 			}
 		});
 		observer.observe(section);
 	} else {
-		preload();
+		loader.preload();
 	}
 }
