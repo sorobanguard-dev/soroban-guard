@@ -15,6 +15,38 @@ log, not here.
 
 ## [Unreleased]
 
+### Fixed
+
+- The browser checker's result details show the confirming approval's
+  transaction as an explorer link, plus its ledger and resulting state when
+  the check records them, as the copied reports already did.
+- In the browser checker, a field with an error now references the error
+  message for assistive technology, and references its hint again once it
+  is valid.
+- The browser checker's faucet button says when it cannot claim test
+  tokens because no wallet is connected or another action is in progress,
+  instead of appearing to do nothing.
+- The browser checker's copy buttons announce whether the report was
+  copied; when the clipboard is blocked, the report text is left selected
+  so it can still be copied.
+- The browser checker stops waiting for the wallet's network after five
+  seconds if the extension does not answer, and reports the wallet as
+  missing instead of hanging.
+- The homepage's recorded run no longer links its rows to transactions from
+  a different contract's run; its rows show no transaction link rather than
+  another contract's.
+- A browser run that proceeds with reads only, because the wallet holds
+  none of the token, signs nothing and sets up no second account: the
+  write checks report that they need a signing key instead.
+- In the browser checker, a transaction lookup that finds a write did not
+  go through is now shown as an error, not as a ready state.
+- Browser explanations also recognise network refusals named in camelCase,
+  such as `txInsufficientFee`, alongside the snake_case codes in wallet
+  error dumps.
+- The browser checker's before-you-run warning says that the approve check
+  and the expired-allowance setup overwrite any standing allowance between
+  the wallet and a named counterparty.
+
 ## [0.5.3] — 2026-12-11
 
 ### Added
