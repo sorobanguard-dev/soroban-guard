@@ -21,6 +21,7 @@ import {
 	sequencedServer,
 	settledFailure,
 	stubSubmit,
+	withFields,
 } from "../fixtures.ts";
 
 /**
@@ -193,6 +194,17 @@ describe("transferCheck", () => {
 				ctxWith(sequencedServer([okResponse(100n), okResponse(5n)])),
 			),
 		).rejects.toThrow("ECONNREFUSED");
+	});
+
+	// A refusal has no transaction hash, so the ledger it was seen at is
+	// the only way to place it in time.
+	it("records the ledger a refusal was seen at", async () => {
+		stubSubmit(withFields(rejected("auth failed"), { simulationLedger: 4321 }));
+		const result = await transferCheck.run(
+			ctxWith(sequencedServer([okResponse(100n), okResponse(5n)])),
+		);
+		expect(result.status).toBe("FAIL");
+		expect(result.evidence.ledger).toBe(4321);
 	});
 
 	it("FAILs when the contract refuses an affordable, authorised transfer", async () => {

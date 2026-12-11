@@ -46,6 +46,7 @@ import {
 	ISSUER_SENTINEL_BALANCE,
 	isDeclared,
 	notImplemented,
+	refusalEvidence,
 	verdictHelpers,
 } from "./shared.ts";
 
@@ -202,7 +203,10 @@ export const unauthorizedTransferFromCheck = {
 				status: "PASS",
 				expected: EXPECTED,
 				actual: "an unauthorized spend was refused",
-				evidence: { error: reading.diagnostics },
+				evidence: refusalEvidence(
+					reading.diagnostics,
+					reading.simulationLedger,
+				),
 				durationMs: elapsed(),
 			};
 		}

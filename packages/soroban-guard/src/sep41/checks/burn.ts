@@ -30,6 +30,7 @@ import {
 	isDeclared,
 	isNativeAssetRefusal,
 	notImplemented,
+	refusalEvidence,
 	SETTLED_FAILURE_ACTUAL,
 	verdictHelpers,
 } from "./shared.ts";
@@ -164,7 +165,10 @@ export const burnCheck = {
 				actual: isNativeAssetRefusal(submitted)
 					? "the Stellar Asset Contract refuses burn on the native asset, which it gates deliberately — the clause is unmet, but this is a known property of XLM rather than a defect in this contract"
 					: "a burn of an affordable amount, signed by the holder, was refused",
-				evidence: { error: submitted.diagnostics },
+				evidence: refusalEvidence(
+					submitted.diagnostics,
+					submitted.simulationLedger,
+				),
 				durationMs: elapsed(),
 			};
 		}

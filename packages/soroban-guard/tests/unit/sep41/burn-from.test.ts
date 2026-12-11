@@ -28,6 +28,38 @@ afterEach(() => {
 });
 
 describe("burnFromCheck", () => {
+	// The setup approval landed, so its receipt is evidence even when the
+	// read after it fails: a reader must be able to find that transaction.
+	it("keeps the setup approval's receipt when the allowance read after it fails", async () => {
+		stubSubmit(APPLIED);
+		const result = await burnFromCheck.run(
+			writeCtx(
+				sequencedServer([
+					okResponse(100n),
+					okResponse(0n),
+					okResponse(0n),
+					okResponse(100n),
+				]),
+			),
+		);
+		expect(result.status).toBe("UNVERIFIABLE");
+		expect(result.actual).toContain("setup approval applied");
+		expect(result.evidence.txHash).toBe(APPLIED.txHash);
+	});
+
+	it("keeps the setup approval's receipt when the read after it fails", async () => {
+		stubSubmit(APPLIED);
+		const result = await burnFromCheck.run(
+			writeCtx(
+				sequencedServer([okResponse(100n), okResponse(0n), okResponse(0n)]),
+			),
+		);
+		expect(result.status).toBe("UNVERIFIABLE");
+		expect(result.actual).toContain("setup approval applied");
+		expect(result.evidence.txHash).toBe(APPLIED.txHash);
+		expect(result.evidence.ledger).toBe(APPLIED.ledger);
+	});
+
 	// Reads in order: holder, spender, seed-allowance, holder re-read after
 	// the setup submit, post-approval allowance, then after the burn:
 	// holder, spender, allowance.

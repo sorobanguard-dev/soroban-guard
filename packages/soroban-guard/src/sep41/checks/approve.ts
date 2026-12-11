@@ -40,6 +40,7 @@ import {
 	classifyStanding,
 	isDeclared,
 	notImplemented,
+	refusalEvidence,
 	SETTLED_FAILURE_ACTUAL,
 	verdictHelpers,
 } from "./shared.ts";
@@ -224,7 +225,10 @@ async function assessApprove(ctx: Sep41Context): Promise<CheckResult> {
 			status: "FAIL",
 			expected: EXPECTED,
 			actual: "an approval signed by the holder was refused",
-			evidence: { error: submitted.diagnostics },
+			evidence: refusalEvidence(
+				submitted.diagnostics,
+				submitted.simulationLedger,
+			),
 			durationMs: elapsed(),
 		};
 	}
@@ -358,12 +362,20 @@ async function assessApprove(ctx: Sep41Context): Promise<CheckResult> {
 					: { confirmLedger: confirmed.ledger }),
 			});
 		}
+		// `settled` holds the first approval's receipt; the refused
+		// confirmation is placed by its own simulation ledger.
+		const confirmRefusal = {
+			error: confirmed.diagnostics,
+			...(confirmed.simulationLedger === undefined
+				? {}
+				: { confirmLedger: confirmed.simulationLedger }),
+		};
 		const standing = classifyStanding(confirmed);
 		if (standing !== null) {
 			return unverifiable(
 				"the confirming approval was refused by the asset's own trustline policy, not by a defect in the contract",
 				elapsed(),
-				{ ...settled, error: confirmed.diagnostics },
+				{ ...settled, ...confirmRefusal },
 			);
 		}
 		return {
@@ -371,7 +383,7 @@ async function assessApprove(ctx: Sep41Context): Promise<CheckResult> {
 			status: "FAIL",
 			expected: EXPECTED,
 			actual: "a confirming approval signed by the holder was refused",
-			evidence: { ...settled, error: confirmed.diagnostics },
+			evidence: { ...settled, ...confirmRefusal },
 			durationMs: elapsed(),
 		};
 	}

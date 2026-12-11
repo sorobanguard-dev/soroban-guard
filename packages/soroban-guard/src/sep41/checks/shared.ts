@@ -207,6 +207,20 @@ export const SETTLED_FAILURE_ACTUAL =
 	"the write reached the ledger and failed there rather than being refused by the contract; the cause is not recoverable from the response";
 
 /**
+ * Evidence for a refusal. A refusal has no transaction hash, so the ledger
+ * the simulation saw it at is what places it in time; it is recorded when
+ * the RPC reported one.
+ */
+export function refusalEvidence(
+	diagnostics: string,
+	simulationLedger?: number,
+): CheckResult["evidence"] {
+	return simulationLedger === undefined
+		? { error: diagnostics }
+		: { error: diagnostics, ledger: simulationLedger };
+}
+
+/**
  * Evidence for a setup step that did not produce something to assert on.
  *
  * A timeout that named its hash keeps it — the attempt may yet apply and a

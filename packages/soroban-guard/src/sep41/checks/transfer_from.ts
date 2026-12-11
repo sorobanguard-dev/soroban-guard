@@ -18,6 +18,7 @@ import {
 	isDeclared,
 	isFeeAssetContract,
 	notImplemented,
+	refusalEvidence,
 	SETTLED_FAILURE_ACTUAL,
 	setupEvidence,
 	verdictHelpers,
@@ -147,6 +148,9 @@ export const transferFromCheck = {
 			return unverifiable("allowance unreadable", elapsed());
 		}
 		// Use a sufficient standing allowance to avoid overwriting the existing grant.
+		// Set once the setup approval lands, so a failed read after it keeps
+		// the receipt of a transaction this check settled.
+		let setupReceipt: { txHash: string; ledger: number } | undefined;
 		if (seeded.amount < MOVE_AMOUNT) {
 			const approval = await submitApproval(ctx, MOVE_AMOUNT, seeded.ledger);
 			if (approval.kind === "timeout" && approval.txHash !== "") {
@@ -167,8 +171,24 @@ export const transferFromCheck = {
 					setupEvidence(approval),
 				);
 			}
+			setupReceipt = { txHash: approval.txHash, ledger: approval.ledger };
 			if (!native) {
-				const refreshedOwner = await readBalance(ctx, owner.address);
+				let refreshedOwner: QuantityRead;
+				try {
+					refreshedOwner = await readBalance(ctx, owner.address);
+				} catch (error) {
+					// The setup approval landed, so a failed read keeps its receipt: a
+					// reader can still find the transaction it settled.
+					return unverifiable(
+						"the setup approval applied, but reading the holder's balance afterwards failed",
+						elapsed(),
+						{
+							txHash: approval.txHash,
+							ledger: approval.ledger,
+							error: errorText(error),
+						},
+					);
+				}
 				if (refreshedOwner.kind !== "value") {
 					return (
 						baselineProblem(refreshedOwner, elapsed) ??
@@ -179,11 +199,23 @@ export const transferFromCheck = {
 			}
 		}
 
-		const beforeAllowance = await readAllowance(
-			ctx,
-			owner.address,
-			spender.address,
-		);
+		let beforeAllowance: QuantityRead;
+		try {
+			beforeAllowance = await readAllowance(
+				ctx,
+				owner.address,
+				spender.address,
+			);
+		} catch (error) {
+			if (setupReceipt === undefined) {
+				throw error;
+			}
+			return unverifiable(
+				"the setup approval applied, but reading the allowance afterwards failed",
+				elapsed(),
+				{ ...setupReceipt, error: errorText(error) },
+			);
+		}
 		const allowanceProblem = baselineProblem(beforeAllowance, elapsed);
 		if (allowanceProblem !== null) {
 			return allowanceProblem;
@@ -272,7 +304,7 @@ export const transferFromCheck = {
 			return failed(
 				"a transfer_from within an allowance the contract itself granted was refused",
 				elapsed(),
-				{ error: submitted.diagnostics },
+				refusalEvidence(submitted.diagnostics, submitted.simulationLedger),
 			);
 		}
 

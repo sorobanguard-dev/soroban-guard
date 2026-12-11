@@ -36,6 +36,7 @@ import {
 	isDeclared,
 	isNativeAssetRefusal,
 	notImplemented,
+	refusalEvidence,
 	SETTLED_FAILURE_ACTUAL,
 	setupEvidence,
 	verdictHelpers,
@@ -164,6 +165,9 @@ export const burnFromCheck = {
 		// transfer_from for the reasoning and the expiry caveat.
 		// Whether this run established the allowance itself is answered by
 		// the registry, not by whether setup ran just now (see transfer_from).
+		// Set once the setup approval lands, so a failed read after it keeps
+		// the receipt of a transaction this check settled.
+		let setupReceipt: { txHash: string; ledger: number } | undefined;
 		if (seeded.amount < BURN_AMOUNT) {
 			const approval = await submitApproval(ctx, BURN_AMOUNT, seeded.ledger);
 			// A setup timeout names its hash in evidence: the approval may
@@ -186,11 +190,27 @@ export const burnFromCheck = {
 					setupEvidence(approval),
 				);
 			}
+			setupReceipt = { txHash: approval.txHash, ledger: approval.ledger };
 			// The setup submit was signed by the holder, so on an asset that
 			// also pays the fee the baseline above predates a debit this
 			// check itself caused — re-read it rather than report the
 			// network's fee as the contract's doing (see transfer_from).
-			const refreshedOwner = await readBalance(ctx, owner.address);
+			let refreshedOwner: QuantityRead;
+			try {
+				refreshedOwner = await readBalance(ctx, owner.address);
+			} catch (error) {
+				// The setup approval landed, so a failed read keeps its receipt: a
+				// reader can still find the transaction it settled.
+				return unverifiable(
+					"the setup approval applied, but reading the holder's balance afterwards failed",
+					elapsed(),
+					{
+						txHash: approval.txHash,
+						ledger: approval.ledger,
+						error: errorText(error),
+					},
+				);
+			}
 			if (refreshedOwner.kind === "defect") {
 				return failed(
 					`${refreshedOwner.detail}; the before state cannot be trusted`,
@@ -206,11 +226,23 @@ export const burnFromCheck = {
 			}
 			holderBaseline = refreshedOwner.amount;
 		}
-		const beforeAllowance = await readAllowance(
-			ctx,
-			owner.address,
-			spender.address,
-		);
+		let beforeAllowance: QuantityRead;
+		try {
+			beforeAllowance = await readAllowance(
+				ctx,
+				owner.address,
+				spender.address,
+			);
+		} catch (error) {
+			if (setupReceipt === undefined) {
+				throw error;
+			}
+			return unverifiable(
+				"the setup approval applied, but reading the allowance afterwards failed",
+				elapsed(),
+				{ ...setupReceipt, error: errorText(error) },
+			);
+		}
 		if (beforeAllowance.kind === "defect") {
 			return failed(
 				`${beforeAllowance.detail}; the before state cannot be trusted`,
@@ -308,7 +340,7 @@ export const burnFromCheck = {
 					? "the Stellar Asset Contract refuses burn_from on the native asset, which it gates deliberately — the clause is unmet, but this is a known property of XLM rather than a defect in this contract"
 					: "a burn_from within an allowance the contract itself granted was refused",
 				elapsed(),
-				{ error: submitted.diagnostics },
+				refusalEvidence(submitted.diagnostics, submitted.simulationLedger),
 			);
 		}
 
