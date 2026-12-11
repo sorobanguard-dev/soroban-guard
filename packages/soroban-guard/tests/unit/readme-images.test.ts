@@ -115,6 +115,22 @@ describe("heroSvg", () => {
 		expect(hero).toContain("signed run: holder and spender keys<");
 	});
 
+	it("escapes markup characters in what it quotes", () => {
+		const svg = heroSvg(set.results, 'A&B<C>"D');
+		expect(svg).toContain("A&amp;B&lt;C&gt;&quot;D");
+		expect(svg).not.toContain('A&B<C>"D');
+	});
+
+	it("words its mode line exactly as the CLI does", () => {
+		const cli = readFileSync(
+			new URL("../../src/cli.ts", import.meta.url),
+			"utf8",
+		);
+		const mode = hero.match(/>((?:signed|read-only) run: [^<]+)</)?.[1];
+		expect(mode).toBeDefined();
+		expect(cli).toContain(`"${mode}"`);
+	});
+
 	it("never emits control characters, whatever the input", () => {
 		const svg = heroSvg(set.results, "C\u0001\u001B[2KD");
 		// biome-ignore lint/suspicious/noControlCharactersInRegex: the bytes under test
