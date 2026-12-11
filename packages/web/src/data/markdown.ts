@@ -29,9 +29,8 @@ function escapeHtml(text: string): string {
  * them without the standard's prefix, as the report does, because every
  * page already says which standard it is about.
  *
- * Only check ids — a prefix followed by a SEP-41 member. The changelog
- * also names the old `sep41-guard` command, and stripping every prefix
- * rewrote history into a `guard` command that never existed.
+ * Only check ids — a prefix followed by a SEP-41 member. The regex matches
+ * check-id members only, so a command such as `sep41-guard` is unchanged.
  */
 const CHECK_ID_PREFIX =
 	/^sep41-(?=(?:decimals|balance|allowance|name|symbol|transfer|approve|burn))/;

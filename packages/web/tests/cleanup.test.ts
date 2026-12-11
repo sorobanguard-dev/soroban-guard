@@ -986,7 +986,7 @@ describe("runChecks cleanup", () => {
 
 	// Setup trouble costs the four spender-signed checks, not the run: the
 	// verdicts still come back, with the reason alongside.
-	it("still reports verdicts when the second account cannot be set up", async () => {
+	it("names the second-account failure without inventing verdicts", async () => {
 		vi.mocked(fundAccountInLedger).mockRejectedValue(
 			new Error("friendbot is down"),
 		);

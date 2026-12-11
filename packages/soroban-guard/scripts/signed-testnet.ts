@@ -97,16 +97,15 @@ if (cli === undefined || directory === undefined) {
 		"Usage: node scripts/signed-testnet.ts <cli-path> <output-directory>",
 	);
 }
-mkdirSync(directory);
-const server = new rpc.Server(RPC_URL, { timeout: RPC_TIMEOUT_MS });
-const owner = Keypair.random();
-const spender = Keypair.random();
-const contractId = await provision(server, owner, spender);
-console.log(`Checking ${contractId} on Testnet.`);
-
+mkdirSync(directory, { recursive: true });
 const reportPath = resolve(directory, "report.json");
 const reportFile = openSync(reportPath, "wx");
 try {
+	const server = new rpc.Server(RPC_URL, { timeout: RPC_TIMEOUT_MS });
+	const owner = Keypair.random();
+	const spender = Keypair.random();
+	const contractId = await provision(server, owner, spender);
+	console.log(`Checking ${contractId} on Testnet.`);
 	const run = spawnSync(
 		process.execPath,
 		[

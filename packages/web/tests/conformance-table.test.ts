@@ -37,14 +37,25 @@ describe("conformance table", () => {
 		},
 	);
 
-	// A PASS on a write is only checkable if it names its transaction.
+	// Every transaction the run recorded must be a usable hash. The count
+	// pins that the state-changing checks did record one; a check that
+	// settles a write but drops its hash would otherwise pass unnoticed.
 	it.each(CONFORMANCE_RUNS.map((run) => [run.name, run] as const))(
-		"%s links every settled write to its transaction",
+		"%s gives every recorded transaction a valid hash",
 		(_name, run) => {
+			const recorded = RUN_ORDER.filter(
+				(id) => run.cells[id]?.txHash !== undefined,
+			);
+			expect(recorded.length).toBeGreaterThan(0);
+			// The SET run backs the README's transaction table; it must keep
+			// all seven primary write hashes.
+			if (run.name === "set") expect(recorded.length).toBeGreaterThanOrEqual(7);
+			for (const id of recorded) {
+				expect(run.cells[id]?.txHash, id).toMatch(/^[0-9a-f]{64}$/);
+			}
 			for (const id of ["sep41-transfer", "sep41-approve", "sep41-burn"]) {
-				const cell = run.cells[id];
-				if (cell?.status === "PASS") {
-					expect(cell.txHash).toMatch(/^[0-9a-f]{64}$/);
+				if (run.cells[id]?.status === "PASS") {
+					expect(run.cells[id]?.txHash, id).toBeDefined();
 				}
 			}
 		},

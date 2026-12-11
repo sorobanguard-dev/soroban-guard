@@ -6,8 +6,8 @@ Stellar testnet and can be looked up on any explorer.
 
 ## Reproducing it yourself
 
-The fixture is a Stellar Asset Contract the operator issues, so anyone can
-build the same setup without needing a token they do not control. A SAC
+The fixture is a Stellar Asset Contract the operator issues, so the same
+setup can be built without needing a token you do not control. A SAC
 because it takes four steps to issue one — the guard itself is
 contract-agnostic and calls SEP-41 members by name, so a custom WASM token
 is tested the same way, and better informed: its spec says which members
@@ -252,6 +252,9 @@ the run printed it:
 by layer: interface 3/3 pass · behavior 6/13 pass
 exit 1
 ```
+
+Recorded on 2026-09-27 with the 0.2.0 build. The transcript is kept as
+printed; the negative-transfer wording has changed since.
 
 This is the run that makes the others mean something. Sixteen passes
 against a SAC prove only that the guard does not cry wolf on a contract

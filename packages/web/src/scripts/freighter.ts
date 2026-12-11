@@ -53,9 +53,8 @@ export class WalletError extends Error {
 /**
  * The text of a Freighter error.
  *
- * Freighter reports errors as `{ code, message }` objects, not strings. The
- * earlier code passed them straight to `new Error(...)`, which would have
- * shown the visitor "[object Object]". The library's own type for this
+ * Freighter reports errors as `{ code, message }` objects; extract
+ * `message` before constructing an `Error`. The library's own type for this
  * points at a file its published package does not ship, so the value is
  * narrowed here rather than trusted.
  */

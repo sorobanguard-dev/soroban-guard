@@ -1,11 +1,11 @@
 /*
  * Tokens for the soroban-guard site.
  *
- * Single-theme by choice, not omission. The product is read beside a
- * terminal and its report is a dark surface with coloured glyphs; a light
- * variant would either invert that relationship or wash the verdict
- * colours out. Every colour is declared once, and `body` paints its own
- * background so the page never borrows a host's ground.
+ * Dark theme only, matching the terminal-style report surface. The product
+ * is read beside a terminal and its report is a dark surface with coloured
+ * glyphs; a light variant would invert that relationship or wash the
+ * verdict colours out. Every colour is declared once, and `body` paints its
+ * own background so the page never borrows a host's ground.
  *
  * The ground is true black rather than a tinted near-black. Raised
  * surfaces are lifted by lightness alone, with no border and no texture —

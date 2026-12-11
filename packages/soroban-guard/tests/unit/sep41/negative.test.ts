@@ -79,7 +79,9 @@ describe("unauthorizedTransferFromCheck", () => {
 			),
 		);
 		expect(result.status).toBe("FAIL");
-		expect(result.actual).toContain("no allowance");
+		expect(result.actual).toContain(
+			"a transfer_from of 1 by a spender with no allowance succeeded; the contract does not enforce the allowance on transfer_from",
+		);
 		// The hash proves it happened, and is what a reader chases.
 		expect(result.evidence.txHash).toBe("abc123");
 	});

@@ -66,6 +66,9 @@ log, not here.
   characters before they are shown or copied.
 - Markdown reports escape the standard, contract and run time in their
   header.
+- A `transfer_from-unauthorized` FAIL states what the check observed: the
+  contract does not enforce the allowance on `transfer_from`. It no longer
+  claims that any address can take from any holder.
 - `burn_from` reports UNVERIFIABLE when the spender is the asset issuer,
   whose `i64::MAX` balance cannot show the burn left it untouched.
 - Markdown reports count passing checks against every row instead of

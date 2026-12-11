@@ -30,11 +30,10 @@ let loading: Promise<unknown> | null = null;
 let ready = false;
 
 /*
- * A failed download says so. Before, the rejected promise stayed cached
- * and every later click failed silently with the form sitting dead. The
- * status line now tells the visitor to reload — the browser also caches a
- * failed module import by URL, so only a reload can recover — and the
- * error itself goes to the console.
+ * A failed download says so and clears the cached promise, so a later
+ * click can try again. The status line also offers a reload because a
+ * browser caches a failed module import by URL. The error itself goes to
+ * the console.
  */
 function loadChecker(): Promise<unknown> {
 	loading ??= import("./checker.ts").then(
@@ -55,8 +54,9 @@ function loadChecker(): Promise<unknown> {
 				const missing =
 					error instanceof Error &&
 					error.message.startsWith("missing element:");
-				// Reload, not retry: a browser caches a failed module import for
-				// its URL, so pressing a button again cannot succeed.
+				// A retry can work after a transient failure, but a browser may
+				// cache a failed module import for its URL, so the message also
+				// offers a reload.
 				state.textContent = missing
 					? "The checker could not start: part of the page is missing. Reload after the site is updated."
 					: "The checker could not load. Check your connection and reload the page.";

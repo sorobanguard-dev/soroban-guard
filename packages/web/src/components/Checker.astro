@@ -48,6 +48,10 @@ import "../styles/report.css";
 					if you’re checking an issued Stellar asset. The demo faucet supplies
 					a token balance.
 				</li>
+				<li>
+					The page creates a temporary spender account whose key lives only
+					in this tab; keep the tab open until the send-back finishes.
+				</li>
 			</ul>
 		</div>
 
@@ -147,10 +151,6 @@ import "../styles/report.css";
 		padding-block: 0 60px;
 	}
 
-	/*
-	 * One card for the whole form, so the warning, the fields and the
-	 * results read as one form, with a boundary where it begins and ends.
-	 */
 	.panel {
 		display: grid;
 		grid-template-columns: minmax(0, 1fr);
@@ -190,11 +190,8 @@ import "../styles/report.css";
 		}
 	}
 
-	/*
-	 * The warning lives inside the card as a recessed panel, not floating
-	 * above it behind a left rule: it belongs to this form, so it reads as
-	 * part of it.
-	 */
+	/* The warning is a recessed panel inside the card: it belongs to this
+	   form. */
 	.warn {
 		background: rgba(251, 191, 36, 0.05);
 		border: 1px solid rgba(251, 191, 36, 0.16);
