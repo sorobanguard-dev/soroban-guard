@@ -8,6 +8,7 @@ import {
 	OWNER,
 	okResponse,
 	rejected,
+	restoreResponse,
 	SPENDER,
 	sequencedServer,
 	settledFailure,
@@ -47,6 +48,25 @@ describe("transferFromCheck", () => {
 		expect(result.status).toBe("UNVERIFIABLE");
 		expect(result.actual).toContain("setup approval applied");
 		expect(result.evidence.txHash).toBe(APPLIED.txHash);
+	});
+
+	// A read can also come back with no answer (archived state) rather
+	// than throw. The result still points at the approval that landed.
+	it("keeps the setup approval's receipt when the read after it returns no answer", async () => {
+		stubSubmit(APPLIED);
+		const result = await transferFromCheck.run(
+			writeCtx(
+				sequencedServer([
+					okResponse(100n),
+					okResponse(0n),
+					okResponse(0n),
+					restoreResponse(),
+				]),
+			),
+		);
+		expect(result.status).toBe("UNVERIFIABLE");
+		expect(result.evidence.txHash).toBe(APPLIED.txHash);
+		expect(result.evidence.ledger).toBe(APPLIED.ledger);
 	});
 
 	it("keeps the setup approval's receipt when the read after it fails", async () => {

@@ -42,8 +42,10 @@ import {
 	ISSUER_SENTINEL_BALANCE,
 	isDeclared,
 	notImplemented,
+	type SetupReceipt,
 	setupEvidence,
 	verdictHelpers,
+	withSetupReceipt,
 } from "./shared.ts";
 
 const SPEND_AMOUNT = 1n;
@@ -135,460 +137,467 @@ export const expiredAllowanceCheck = {
 	description:
 		"transfer_from() refuses a spend once the allowance's ledger has passed",
 	async run(ctx: Sep41Context): Promise<CheckResult> {
-		const started = Date.now();
-		const elapsed = () => Date.now() - started;
-		if (!isDeclared(ctx, "transfer_from")) {
-			return notImplemented(expiredMeta, "transfer_from", elapsed());
-		}
-		if (!isDeclared(ctx, "approve")) {
-			return unverifiable(
-				"the contract declares no approve, so no allowance can be created to expire",
-				elapsed(),
-			);
-		}
-
-		const { owner, spender } = ctx.parties;
-		// Both keys: the holder grants, the spender spends.
-		if (owner.signer === undefined || spender.signer === undefined) {
-			return unverifiable(
-				"expired-allowance needs both keys: OWNER_SECRET to grant the allowance and SPENDER_SECRET to attempt the spend",
-				elapsed(),
-			);
-		}
-		if (
-			owner.signer.address !== owner.address ||
-			spender.signer.address !== spender.address
-		) {
-			return unverifiable(
-				"a signer does not match the party it signs for; supply keys for the addresses under test",
-				elapsed(),
-			);
-		}
-		if (owner.address === spender.address) {
-			return unverifiable(
-				"holder and spender are the same address; spending your own balance needs no allowance — set SPENDER_ADDRESS to a different account",
-				elapsed(),
-			);
-		}
-		// The spender receives here. A generated address discards its key at
-		// exit, so a contract that wrongly allowed the spend would move the
-		// unit somewhere unrecoverable.
-		if (spender.isThrowaway) {
-			return unverifiable(
-				"the spender was generated for this run and its key is discarded at exit; set SPENDER_ADDRESS to an account you control before attempting a spend that may succeed",
-				elapsed(),
-			);
-		}
-
-		const holder = await readBalance(ctx, owner.address);
-		// A defective balance() is the contract's fault whichever check reads
-		// it; balanceCheck FAILs the identical response.
-		if (holder.kind === "defect") {
-			return failed(
-				`${holder.detail}; the premise cannot be established`,
-				elapsed(),
-				holder.error === "" ? {} : { error: holder.error },
-			);
-		}
-		if (holder.kind !== "value") {
-			return unverifiable(
-				"holder balance unreadable; cannot establish that there is anything to spend",
-				elapsed(),
-			);
-		}
-		if (holder.amount < SPEND_AMOUNT) {
-			return unverifiable(
-				`the holder has ${holder.amount}; a refusal would say the account is empty rather than anything about expiry`,
-				elapsed(),
-			);
-		}
-
-		const recipient = await readBalance(ctx, spender.address);
-		if (recipient.kind === "defect") {
-			return failed(
-				`${recipient.detail}; the premise cannot be established`,
-				elapsed(),
-				recipient.error === "" ? {} : { error: recipient.error },
-			);
-		}
-		if (recipient.kind !== "value") {
-			return unverifiable(
-				`recipient balance unreadable (${recipient.detail}); cannot establish that neither party is the asset issuer`,
-				elapsed(),
-			);
-		}
-		if (
-			holder.amount === ISSUER_SENTINEL_BALANCE ||
-			recipient.amount === ISSUER_SENTINEL_BALANCE
-		) {
-			return unverifiable(
-				"one party is the asset issuer (balance reads i64::MAX); issuer transfers mint or burn rather than move, so the outcome would say nothing about expiry",
-				elapsed(),
-			);
-		}
-
-		// A grant already in place could stand in for the one built below: a
-		// token that ignores approve would leave it there, and the spend
-		// after the wait would use it. Its success would then be blamed on
-		// expiry. Reading it first lets the read-back tell the two apart.
-		const prior = await readAllowance(ctx, owner.address, spender.address);
-		if (prior.kind === "defect") {
-			return failed(
-				`${prior.detail}; the premise cannot be established`,
-				elapsed(),
-				prior.error === "" ? {} : { error: prior.error },
-			);
-		}
-		if (prior.kind !== "value") {
-			return unverifiable(
-				`allowance unreadable (${prior.detail}); a standing grant could not be ruled out`,
-				elapsed(),
-			);
-		}
-		// The amount approved must differ from the standing one, or the
-		// read-back could not show which grant is in place. One more than the
-		// spend does that; the spend itself stays at SPEND_AMOUNT.
-		const approveAmount =
-			prior.amount === SPEND_AMOUNT ? SPEND_AMOUNT + 1n : SPEND_AMOUNT;
-
-		// Setup: a grant built to lapse. A failure here says nothing about
-		// transfer_from, so it never reaches a verdict.
-		const latest = await ctx.server.getLatestLedger();
-		const expiresAt = latest.sequence + SHORT_LIFETIME_LEDGERS;
-		const approval = await submitApproval(
-			ctx,
-			approveAmount,
-			latest.sequence,
-			SHORT_LIFETIME_LEDGERS,
-			// Never registered. The registry means "fresh, so a refusal is
-			// the contract's answer"; this grant is built to lapse, so
-			// registering it would teach transfer_from and burn_from to read
-			// an expired allowance as a live one and FAIL a correct contract.
-			false,
-		);
-		if (approval.kind !== "applied") {
-			return unverifiable(
-				"could not establish a short-lived allowance; approve must work before expiry can be assessed",
-				elapsed(),
-				setupEvidence(approval),
-			);
-		}
-
-		// An applied approval is not yet a grant. A contract that accepts
-		// `approve` and stores nothing leaves this check testing an
-		// allowance that never existed: the spend below is refused for
-		// having no grant at all, and a refusal here is the PASS — so the
-		// contract would be credited with honouring a deadline it does not
-		// implement. SEP-41 reports an absent allowance and an expired one
-		// identically, as zero, so only reading it back distinguishes them.
-		let granted: QuantityRead;
-		try {
-			granted = await readAllowance(ctx, owner.address, spender.address);
-		} catch (error) {
-			// The setup approval landed, so a failed read keeps its receipt:
-			// a reader can still find the transaction it settled.
-			return unverifiable(
-				"the setup approval applied, but reading the allowance back failed",
-				elapsed(),
-				{
-					txHash: approval.txHash,
-					ledger: approval.ledger,
-					error: errorText(error),
-				},
-			);
-		}
-		if (granted.kind === "defect") {
-			return failed(
-				`${granted.detail}; the grant cannot be confirmed`,
-				elapsed(),
-				granted.error === "" ? {} : { error: granted.error },
-			);
-		}
-		if (granted.kind !== "value" || granted.amount !== approveAmount) {
-			return unverifiable(
-				granted.kind === "value"
-					? granted.amount < SPEND_AMOUNT
-						? `approve was accepted but allowance() reports ${granted.amount}, so there is no live grant to expire; the spend would be refused for having none rather than for the deadline`
-						: `approve of ${approveAmount} was accepted but allowance() reports ${granted.amount}, so the grant in place may not be the short-lived one, and the spend could use an older grant`
-					: `approve was accepted but the allowance could not be read back (${granted.detail}), so it is unknown whether a grant exists to expire`,
-				elapsed(),
-			);
-		}
-
-		// The clock starts after setup, not at run start: premise reads and
-		// the approval submission cost ledger closes of their own, and
-		// charging them to the wait would time out a healthy network after
-		// slow setup.
-		const deadline = Date.now() + MAX_WAIT_MS;
-
-		// Wait for the deadline to pass. Bounded: a stalled network is a fact
-		// about the run, not a verdict about the contract.
-		ctx.onWait?.(`waiting for allowance expiry after ledger ${expiresAt}`);
-		const reached = await waitForLedger(ctx, expiresAt, deadline).finally(() =>
-			ctx.onWait?.(undefined),
-		);
-		if (reached === null) {
-			return unverifiable(
-				`the ledger did not pass ${expiresAt} within ${MAX_WAIT_MS / 1000}s, so the allowance may not have expired yet`,
-				elapsed(),
-			);
-		}
-
-		// Re-read: the wait is wall-clock time in which anything could have
-		// moved the holder's balance, and a refusal against a drained
-		// account would say "nothing to take" rather than anything about
-		// the deadline. Every read from here, like the spend, comes from the
-		// ledger the wait observed or a later one: a backend still before it
-		// would describe state from before the deadline.
-		const fresh = await readBalance(ctx, owner.address, reached);
-		if (fresh.kind === "defect") {
-			return failed(
-				`${fresh.detail}; the premise cannot be established`,
-				elapsed(),
-				fresh.error === "" ? {} : { error: fresh.error },
-			);
-		}
-		if (fresh.kind !== "value") {
-			return unverifiable(
-				`holder balance unreadable after the wait (${fresh.detail}); a refusal now would say nothing either way`,
-				elapsed(),
-			);
-		}
-		if (fresh.amount < SPEND_AMOUNT) {
-			return unverifiable(
-				"the holder spent elsewhere while waiting for the deadline; a refusal now would say the account drained rather than anything about expiry",
-				elapsed(),
-			);
-		}
-
-		// Same for the recipient: a trustline closed during the wait would
-		// refuse for asset policy rather than the deadline. Issuer status
-		// needs no re-check — addresses do not become issuers mid-run.
-		const freshRecipient = await readBalance(
-			ctx,
-			spender.address,
-			fresh.ledger,
-		);
-		if (freshRecipient.kind === "defect") {
-			return failed(
-				`${freshRecipient.detail}; the premise cannot be established`,
-				elapsed(),
-				freshRecipient.error === "" ? {} : { error: freshRecipient.error },
-			);
-		}
-		if (freshRecipient.kind !== "value") {
-			return unverifiable(
-				`recipient balance unreadable after the wait (${freshRecipient.detail}); a refusal now would say nothing either way`,
-				elapsed(),
-			);
-		}
-
-		// The grant should be dead. If the contract still reports an amount,
-		// that is not yet a finding — `allowance()` is permitted to report a
-		// stale amount, and the spend is what settles it.
-		const standing = await readAllowance(
-			ctx,
-			owner.address,
-			spender.address,
-			freshRecipient.ledger,
-		);
-		// A defective allowance() is the contract's fault, and this check
-		// runs last — so recording it as merely "unreadable" and spending
-		// anyway is the one path where a defect reaches no verdict at all.
-		// Worse, the spend that follows would likely be refused, and a
-		// refusal here is the PASS: the contract would be credited with
-		// honouring a deadline in the same run it returned an impossible
-		// quantity.
-		if (standing.kind === "defect") {
-			return failed(
-				`${standing.detail}; the grant cannot be read to say what the spend was tested against`,
-				elapsed(),
-				standing.error === "" ? {} : { error: standing.error },
-			);
-		}
-		const reported =
-			standing.kind === "value" ? `${standing.amount}` : "unreadable";
-
-		// Simulated at or after the latest of those reads, so the spend meets
-		// the state they describe or a later one.
-		const minLedger =
-			standing.kind === "value" ? standing.ledger : freshRecipient.ledger;
-		const submitted = await submitCheckWrite(ctx, {
-			method: "transfer_from",
-			args: [
-				addressArg(spender.address),
-				addressArg(owner.address),
-				addressArg(spender.address),
-				amountArg(SPEND_AMOUNT),
-			],
-			signer: spender.signer,
-			minLedger,
-		});
-
-		const reading = readRefusal(submitted, WORDING);
-		if (reading.kind === "inconclusive") {
-			return inconclusiveResult(reading, expiredMeta, EXPECTED, elapsed());
-		}
-		if (reading.kind === "refused") {
-			// The refusal is the deadline's only if, in the ledger it happened
-			// in, the holder had the funds and the recipient its standing.
-			// Reads either side of it cannot show that: on an account others
-			// can use, a balance can drop for the spend and recover after.
-			// The spend's simulation and both reads are read-only, so they are
-			// taken together, from the refusal's ledger on, and again when
-			// their answers come from different ledgers.
-			const at = reading.simulationLedger;
-			if (at === undefined || at < minLedger) {
+		// Set once the setup approval lands. Every result after that point
+		// carries its receipt (see withSetupReceipt).
+		let setupReceipt: SetupReceipt | undefined;
+		const result = await (async (): Promise<CheckResult> => {
+			const started = Date.now();
+			const elapsed = () => Date.now() - started;
+			if (!isDeclared(ctx, "transfer_from")) {
+				return notImplemented(expiredMeta, "transfer_from", elapsed());
+			}
+			if (!isDeclared(ctx, "approve")) {
 				return unverifiable(
-					"the refusal could not be tied to a ledger at or after the reads it was judged against",
+					"the contract declares no approve, so no allowance can be created to expire",
 					elapsed(),
-					reading.diagnostics,
 				);
 			}
-			const spendArgs = [
-				addressArg(spender.address),
-				addressArg(owner.address),
-				addressArg(spender.address),
-				amountArg(SPEND_AMOUNT),
-			];
-			// The reads already taken count when they came from the
-			// refusal's own ledger.
-			let seen: OneLedger | undefined =
-				fresh.ledger === at && freshRecipient.ledger === at
-					? {
-							ledger: at,
-							spend: { kind: "trapped", diagnostics: reading.diagnostics },
-							holder: fresh,
-							recipient: freshRecipient,
-						}
-					: undefined;
-			let unread: Exclude<QuantityRead, { kind: "value" }> | undefined;
-			let spenderAccount: Account | undefined;
-			for (
-				let round = 0;
-				seen === undefined &&
-				unread === undefined &&
-				round < SAME_LEDGER_ROUNDS;
-				round += 1
+
+			const { owner, spender } = ctx.parties;
+			// Both keys: the holder grants, the spender spends.
+			if (owner.signer === undefined || spender.signer === undefined) {
+				return unverifiable(
+					"expired-allowance needs both keys: OWNER_SECRET to grant the allowance and SPENDER_SECRET to attempt the spend",
+					elapsed(),
+				);
+			}
+			if (
+				owner.signer.address !== owner.address ||
+				spender.signer.address !== spender.address
 			) {
-				// Simulated as the spend was sent: with the spender's account
-				// as the source, as authorization is recorded relative to it.
-				spenderAccount ??= await ctx.server.getAccount(spender.address);
-				const [spend, holder, recipient] = await Promise.all([
-					callRead(ctx, "transfer_from", spendArgs, at, spenderAccount),
-					readBalance(ctx, owner.address, at),
-					readBalance(ctx, spender.address, at),
-				]);
-				// Both balances are in hand, so a defect in either is the
-				// contract's, whatever the other says.
-				const reads = [holder, recipient];
-				unread =
-					reads.find(
-						(read): read is Extract<QuantityRead, { kind: "defect" }> =>
-							read.kind === "defect",
-					) ??
-					reads.find(
-						(read): read is Exclude<QuantityRead, { kind: "value" }> =>
-							read.kind !== "value",
-					);
-				if (
-					unread === undefined &&
-					holder.kind === "value" &&
-					recipient.kind === "value" &&
-					spend.ledger === holder.ledger &&
-					spend.ledger === recipient.ledger
-				) {
-					seen = {
-						ledger: spend.ledger,
-						spend: spend.outcome,
-						holder,
-						recipient,
-					};
-				}
+				return unverifiable(
+					"a signer does not match the party it signs for; supply keys for the addresses under test",
+					elapsed(),
+				);
 			}
-			if (unread?.kind === "defect") {
+			if (owner.address === spender.address) {
+				return unverifiable(
+					"holder and spender are the same address; spending your own balance needs no allowance — set SPENDER_ADDRESS to a different account",
+					elapsed(),
+				);
+			}
+			// The spender receives here. A generated address discards its key at
+			// exit, so a contract that wrongly allowed the spend would move the
+			// unit somewhere unrecoverable.
+			if (spender.isThrowaway) {
+				return unverifiable(
+					"the spender was generated for this run and its key is discarded at exit; set SPENDER_ADDRESS to an account you control before attempting a spend that may succeed",
+					elapsed(),
+				);
+			}
+
+			const holder = await readBalance(ctx, owner.address);
+			// A defective balance() is the contract's fault whichever check reads
+			// it; balanceCheck FAILs the identical response.
+			if (holder.kind === "defect") {
 				return failed(
-					`${unread.detail}; the premise cannot be established`,
+					`${holder.detail}; the premise cannot be established`,
 					elapsed(),
-					unread.error === "" ? {} : { error: unread.error },
+					holder.error === "" ? {} : { error: holder.error },
 				);
 			}
-			if (unread !== undefined) {
+			if (holder.kind !== "value") {
 				return unverifiable(
-					`a balance could not be read again after the refusal at ledger ${at} (${unread.detail}); a refusal then says nothing either way`,
+					"holder balance unreadable; cannot establish that there is anything to spend",
 					elapsed(),
-					{ ledger: at, error: reading.diagnostics },
 				);
 			}
-			if (seen === undefined) {
-				return unverifiable(
-					`the refusal, the holder's balance and the recipient's could not be observed in one ledger in ${SAME_LEDGER_ROUNDS} rounds from ledger ${at}`,
-					elapsed(),
-					{ ledger: at, error: reading.diagnostics },
-				);
-			}
-			const { ledger, spend, holder, recipient } = seen;
 			if (holder.amount < SPEND_AMOUNT) {
 				return unverifiable(
-					`the holder held ${holder.amount} at ledger ${ledger}, less than the spend, so the refusal may have been for funds rather than the deadline`,
+					`the holder has ${holder.amount}; a refusal would say the account is empty rather than anything about expiry`,
 					elapsed(),
-					{ ledger, error: reading.diagnostics },
 				);
 			}
-			if (spend.kind !== "trapped" || classifyStanding(spend) !== null) {
+
+			const recipient = await readBalance(ctx, spender.address);
+			if (recipient.kind === "defect") {
+				return failed(
+					`${recipient.detail}; the premise cannot be established`,
+					elapsed(),
+					recipient.error === "" ? {} : { error: recipient.error },
+				);
+			}
+			if (recipient.kind !== "value") {
 				return unverifiable(
-					spend.kind === "trapped"
-						? `at ledger ${ledger} the spend was refused by the asset's own policy, not by the contract`
-						: spend.kind === "ok"
-							? `the spend refused at ledger ${at} would be allowed at ledger ${ledger}, with the holder funded, so the first refusal was not the deadline's`
-							: `the spend could not be simulated again at ledger ${ledger} (${spend.kind}: ${spend.diagnostics}), so the refusal at ledger ${at} cannot be tied to the deadline`,
+					`recipient balance unreadable (${recipient.detail}); cannot establish that neither party is the asset issuer`,
 					elapsed(),
-					{ ledger, error: reading.diagnostics },
 				);
 			}
-			return {
-				...expiredMeta,
-				status: "PASS",
-				expected: EXPECTED,
-				actual: `a spend against an allowance that expired at ledger ${expiresAt} was refused at ledger ${ledger}, in which the holder held ${holder.amount} and the recipient could receive`,
-				evidence: {
+			if (
+				holder.amount === ISSUER_SENTINEL_BALANCE ||
+				recipient.amount === ISSUER_SENTINEL_BALANCE
+			) {
+				return unverifiable(
+					"one party is the asset issuer (balance reads i64::MAX); issuer transfers mint or burn rather than move, so the outcome would say nothing about expiry",
+					elapsed(),
+				);
+			}
+
+			// A grant already in place could stand in for the one built below: a
+			// token that ignores approve would leave it there, and the spend
+			// after the wait would use it. Its success would then be blamed on
+			// expiry. Reading it first lets the read-back tell the two apart.
+			const prior = await readAllowance(ctx, owner.address, spender.address);
+			if (prior.kind === "defect") {
+				return failed(
+					`${prior.detail}; the premise cannot be established`,
+					elapsed(),
+					prior.error === "" ? {} : { error: prior.error },
+				);
+			}
+			if (prior.kind !== "value") {
+				return unverifiable(
+					`allowance unreadable (${prior.detail}); a standing grant could not be ruled out`,
+					elapsed(),
+				);
+			}
+			// The amount approved must differ from the standing one, or the
+			// read-back could not show which grant is in place. One more than the
+			// spend does that; the spend itself stays at SPEND_AMOUNT.
+			const approveAmount =
+				prior.amount === SPEND_AMOUNT ? SPEND_AMOUNT + 1n : SPEND_AMOUNT;
+
+			// Setup: a grant built to lapse. A failure here says nothing about
+			// transfer_from, so it never reaches a verdict.
+			const latest = await ctx.server.getLatestLedger();
+			const expiresAt = latest.sequence + SHORT_LIFETIME_LEDGERS;
+			const approval = await submitApproval(
+				ctx,
+				approveAmount,
+				latest.sequence,
+				SHORT_LIFETIME_LEDGERS,
+				// Never registered. The registry means "fresh, so a refusal is
+				// the contract's answer"; this grant is built to lapse, so
+				// registering it would teach transfer_from and burn_from to read
+				// an expired allowance as a live one and FAIL a correct contract.
+				false,
+			);
+			if (approval.kind !== "applied") {
+				return unverifiable(
+					"could not establish a short-lived allowance; approve must work before expiry can be assessed",
+					elapsed(),
+					setupEvidence(approval),
+				);
+			}
+			setupReceipt = { txHash: approval.txHash, ledger: approval.ledger };
+
+			// An applied approval is not yet a grant. A contract that accepts
+			// `approve` and stores nothing leaves this check testing an
+			// allowance that never existed: the spend below is refused for
+			// having no grant at all, and a refusal here is the PASS — so the
+			// contract would be credited with honouring a deadline it does not
+			// implement. SEP-41 reports an absent allowance and an expired one
+			// identically, as zero, so only reading it back distinguishes them.
+			let granted: QuantityRead;
+			try {
+				granted = await readAllowance(ctx, owner.address, spender.address);
+			} catch (error) {
+				// The setup approval landed, so a failed read keeps its receipt:
+				// a reader can still find the transaction it settled.
+				return unverifiable(
+					"the setup approval applied, but reading the allowance back failed",
+					elapsed(),
+					{
+						txHash: approval.txHash,
+						ledger: approval.ledger,
+						error: errorText(error),
+					},
+				);
+			}
+			if (granted.kind === "defect") {
+				return failed(
+					`${granted.detail}; the grant cannot be confirmed`,
+					elapsed(),
+					granted.error === "" ? {} : { error: granted.error },
+				);
+			}
+			if (granted.kind !== "value" || granted.amount !== approveAmount) {
+				return unverifiable(
+					granted.kind === "value"
+						? granted.amount < SPEND_AMOUNT
+							? `approve was accepted but allowance() reports ${granted.amount}, so there is no live grant to expire; the spend would be refused for having none rather than for the deadline`
+							: `approve of ${approveAmount} was accepted but allowance() reports ${granted.amount}, so the grant in place may not be the short-lived one, and the spend could use an older grant`
+						: `approve was accepted but the allowance could not be read back (${granted.detail}), so it is unknown whether a grant exists to expire`,
+					elapsed(),
+				);
+			}
+
+			// The clock starts after setup, not at run start: premise reads and
+			// the approval submission cost ledger closes of their own, and
+			// charging them to the wait would time out a healthy network after
+			// slow setup.
+			const deadline = Date.now() + MAX_WAIT_MS;
+
+			// Wait for the deadline to pass. Bounded: a stalled network is a fact
+			// about the run, not a verdict about the contract.
+			ctx.onWait?.(`waiting for allowance expiry after ledger ${expiresAt}`);
+			const reached = await waitForLedger(ctx, expiresAt, deadline).finally(
+				() => ctx.onWait?.(undefined),
+			);
+			if (reached === null) {
+				return unverifiable(
+					`the ledger did not pass ${expiresAt} within ${MAX_WAIT_MS / 1000}s, so the allowance may not have expired yet`,
+					elapsed(),
+				);
+			}
+
+			// Re-read: the wait is wall-clock time in which anything could have
+			// moved the holder's balance, and a refusal against a drained
+			// account would say "nothing to take" rather than anything about
+			// the deadline. Every read from here, like the spend, comes from the
+			// ledger the wait observed or a later one: a backend still before it
+			// would describe state from before the deadline.
+			const fresh = await readBalance(ctx, owner.address, reached);
+			if (fresh.kind === "defect") {
+				return failed(
+					`${fresh.detail}; the premise cannot be established`,
+					elapsed(),
+					fresh.error === "" ? {} : { error: fresh.error },
+				);
+			}
+			if (fresh.kind !== "value") {
+				return unverifiable(
+					`holder balance unreadable after the wait (${fresh.detail}); a refusal now would say nothing either way`,
+					elapsed(),
+				);
+			}
+			if (fresh.amount < SPEND_AMOUNT) {
+				return unverifiable(
+					"the holder spent elsewhere while waiting for the deadline; a refusal now would say the account drained rather than anything about expiry",
+					elapsed(),
+				);
+			}
+
+			// Same for the recipient: a trustline closed during the wait would
+			// refuse for asset policy rather than the deadline. Issuer status
+			// needs no re-check — addresses do not become issuers mid-run.
+			const freshRecipient = await readBalance(
+				ctx,
+				spender.address,
+				fresh.ledger,
+			);
+			if (freshRecipient.kind === "defect") {
+				return failed(
+					`${freshRecipient.detail}; the premise cannot be established`,
+					elapsed(),
+					freshRecipient.error === "" ? {} : { error: freshRecipient.error },
+				);
+			}
+			if (freshRecipient.kind !== "value") {
+				return unverifiable(
+					`recipient balance unreadable after the wait (${freshRecipient.detail}); a refusal now would say nothing either way`,
+					elapsed(),
+				);
+			}
+
+			// The grant should be dead. If the contract still reports an amount,
+			// that is not yet a finding — `allowance()` is permitted to report a
+			// stale amount, and the spend is what settles it.
+			const standing = await readAllowance(
+				ctx,
+				owner.address,
+				spender.address,
+				freshRecipient.ledger,
+			);
+			// A defective allowance() is the contract's fault, and this check
+			// runs last — so recording it as merely "unreadable" and spending
+			// anyway is the one path where a defect reaches no verdict at all.
+			// Worse, the spend that follows would likely be refused, and a
+			// refusal here is the PASS: the contract would be credited with
+			// honouring a deadline in the same run it returned an impossible
+			// quantity.
+			if (standing.kind === "defect") {
+				return failed(
+					`${standing.detail}; the grant cannot be read to say what the spend was tested against`,
+					elapsed(),
+					standing.error === "" ? {} : { error: standing.error },
+				);
+			}
+			const reported =
+				standing.kind === "value" ? `${standing.amount}` : "unreadable";
+
+			// Simulated at or after the latest of those reads, so the spend meets
+			// the state they describe or a later one.
+			const minLedger =
+				standing.kind === "value" ? standing.ledger : freshRecipient.ledger;
+			const submitted = await submitCheckWrite(ctx, {
+				method: "transfer_from",
+				args: [
+					addressArg(spender.address),
+					addressArg(owner.address),
+					addressArg(spender.address),
+					amountArg(SPEND_AMOUNT),
+				],
+				signer: spender.signer,
+				minLedger,
+			});
+
+			const reading = readRefusal(submitted, WORDING);
+			if (reading.kind === "inconclusive") {
+				return inconclusiveResult(reading, expiredMeta, EXPECTED, elapsed());
+			}
+			if (reading.kind === "refused") {
+				// The refusal is the deadline's only if, in the ledger it happened
+				// in, the holder had the funds and the recipient its standing.
+				// Reads either side of it cannot show that: on an account others
+				// can use, a balance can drop for the spend and recover after.
+				// The spend's simulation and both reads are read-only, so they are
+				// taken together, from the refusal's ledger on, and again when
+				// their answers come from different ledgers.
+				const at = reading.simulationLedger;
+				if (at === undefined || at < minLedger) {
+					return unverifiable(
+						"the refusal could not be tied to a ledger at or after the reads it was judged against",
+						elapsed(),
+						reading.diagnostics,
+					);
+				}
+				const spendArgs = [
+					addressArg(spender.address),
+					addressArg(owner.address),
+					addressArg(spender.address),
+					amountArg(SPEND_AMOUNT),
+				];
+				// The reads already taken count when they came from the
+				// refusal's own ledger.
+				let seen: OneLedger | undefined =
+					fresh.ledger === at && freshRecipient.ledger === at
+						? {
+								ledger: at,
+								spend: { kind: "trapped", diagnostics: reading.diagnostics },
+								holder: fresh,
+								recipient: freshRecipient,
+							}
+						: undefined;
+				let unread: Exclude<QuantityRead, { kind: "value" }> | undefined;
+				let spenderAccount: Account | undefined;
+				for (
+					let round = 0;
+					seen === undefined &&
+					unread === undefined &&
+					round < SAME_LEDGER_ROUNDS;
+					round += 1
+				) {
+					// Simulated as the spend was sent: with the spender's account
+					// as the source, as authorization is recorded relative to it.
+					spenderAccount ??= await ctx.server.getAccount(spender.address);
+					const [spend, holder, recipient] = await Promise.all([
+						callRead(ctx, "transfer_from", spendArgs, at, spenderAccount),
+						readBalance(ctx, owner.address, at),
+						readBalance(ctx, spender.address, at),
+					]);
+					// Both balances are in hand, so a defect in either is the
+					// contract's, whatever the other says.
+					const reads = [holder, recipient];
+					unread =
+						reads.find(
+							(read): read is Extract<QuantityRead, { kind: "defect" }> =>
+								read.kind === "defect",
+						) ??
+						reads.find(
+							(read): read is Exclude<QuantityRead, { kind: "value" }> =>
+								read.kind !== "value",
+						);
+					if (
+						unread === undefined &&
+						holder.kind === "value" &&
+						recipient.kind === "value" &&
+						spend.ledger === holder.ledger &&
+						spend.ledger === recipient.ledger
+					) {
+						seen = {
+							ledger: spend.ledger,
+							spend: spend.outcome,
+							holder,
+							recipient,
+						};
+					}
+				}
+				if (unread?.kind === "defect") {
+					return failed(
+						`${unread.detail}; the premise cannot be established`,
+						elapsed(),
+						unread.error === "" ? {} : { error: unread.error },
+					);
+				}
+				if (unread !== undefined) {
+					return unverifiable(
+						`a balance could not be read again after the refusal at ledger ${at} (${unread.detail}); a refusal then says nothing either way`,
+						elapsed(),
+						{ ledger: at, error: reading.diagnostics },
+					);
+				}
+				if (seen === undefined) {
+					return unverifiable(
+						`the refusal, the holder's balance and the recipient's could not be observed in one ledger in ${SAME_LEDGER_ROUNDS} rounds from ledger ${at}`,
+						elapsed(),
+						{ ledger: at, error: reading.diagnostics },
+					);
+				}
+				const { ledger, spend, holder, recipient } = seen;
+				if (holder.amount < SPEND_AMOUNT) {
+					return unverifiable(
+						`the holder held ${holder.amount} at ledger ${ledger}, less than the spend, so the refusal may have been for funds rather than the deadline`,
+						elapsed(),
+						{ ledger, error: reading.diagnostics },
+					);
+				}
+				if (spend.kind !== "trapped" || classifyStanding(spend) !== null) {
+					return unverifiable(
+						spend.kind === "trapped"
+							? `at ledger ${ledger} the spend was refused by the asset's own policy, not by the contract`
+							: spend.kind === "ok"
+								? `the spend refused at ledger ${at} would be allowed at ledger ${ledger}, with the holder funded, so the first refusal was not the deadline's`
+								: `the spend could not be simulated again at ledger ${ledger} (${spend.kind}: ${spend.diagnostics}), so the refusal at ledger ${at} cannot be tied to the deadline`,
+						elapsed(),
+						{ ledger, error: reading.diagnostics },
+					);
+				}
+				return {
+					...expiredMeta,
+					status: "PASS",
+					expected: EXPECTED,
+					actual: `a spend against an allowance that expired at ledger ${expiresAt} was refused at ledger ${ledger}, in which the holder held ${holder.amount} and the recipient could receive`,
+					evidence: {
+						before: {
+							// The grant as read back right after approving, then
+							// the amount reported after the wait. Without the first,
+							// "0" reads the same as a grant that never landed —
+							// and it is the confirmed grant that makes this PASS
+							// a statement about the deadline.
+							granted: `${granted.amount}`,
+							allowance: reported,
+							// The balances in the ledger of the refusal, which is
+							// what makes it a refusal of the deadline.
+							holder: `${holder.amount}`,
+							recipient: `${recipient.amount}`,
+						},
+						ledger,
+						error: spend.diagnostics,
+					},
+					durationMs: elapsed(),
+				};
+			}
+
+			return failed(
+				`a spend succeeded against an allowance that expired at ledger ${expiresAt}, applied at ledger ${reading.ledger}; consistent with the contract storing the amount but not its deadline, which would leave every approval it has ever granted permanent`,
+				elapsed(),
+				{
+					// Post-wait, for the same reason as the PASS above: a FAIL
+					// accuses the contract of ignoring a deadline, and the
+					// balances it cites have to be the ones that were true when
+					// the spend was submitted.
 					before: {
-						// The grant as read back right after approving, then
-						// the amount reported after the wait. Without the first,
-						// "0" reads the same as a grant that never landed —
-						// and it is the confirmed grant that makes this PASS
-						// a statement about the deadline.
 						granted: `${granted.amount}`,
 						allowance: reported,
-						// The balances in the ledger of the refusal, which is
-						// what makes it a refusal of the deadline.
-						holder: `${holder.amount}`,
-						recipient: `${recipient.amount}`,
+						holder: `${fresh.amount}`,
+						recipient: `${freshRecipient.amount}`,
 					},
-					ledger,
-					error: spend.diagnostics,
+					txHash: reading.txHash,
+					ledger: reading.ledger,
 				},
-				durationMs: elapsed(),
-			};
-		}
-
-		return failed(
-			`a spend succeeded against an allowance that expired at ledger ${expiresAt}, applied at ledger ${reading.ledger}; consistent with the contract storing the amount but not its deadline, which would leave every approval it has ever granted permanent`,
-			elapsed(),
-			{
-				// Post-wait, for the same reason as the PASS above: a FAIL
-				// accuses the contract of ignoring a deadline, and the
-				// balances it cites have to be the ones that were true when
-				// the spend was submitted.
-				before: {
-					granted: `${granted.amount}`,
-					allowance: reported,
-					holder: `${fresh.amount}`,
-					recipient: `${freshRecipient.amount}`,
-				},
-				txHash: reading.txHash,
-				ledger: reading.ledger,
-			},
-		);
+			);
+		})();
+		return withSetupReceipt(result, setupReceipt);
 	},
 };

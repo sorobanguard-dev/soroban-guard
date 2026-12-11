@@ -220,6 +220,39 @@ export function refusalEvidence(
 		: { error: diagnostics, ledger: simulationLedger };
 }
 
+/** The receipt of a setup approval that landed. */
+export interface SetupReceipt {
+	readonly txHash: string;
+	readonly ledger: number;
+}
+
+/**
+ * A result reached after a setup approval landed, pointing at that
+ * approval when the result has no transaction or ledger of its own. A
+ * failure after the setup, whether thrown or returned, then still names a
+ * transaction this check settled.
+ */
+export function withSetupReceipt(
+	result: CheckResult,
+	receipt: SetupReceipt | undefined,
+): CheckResult {
+	if (
+		receipt === undefined ||
+		result.evidence.txHash !== undefined ||
+		result.evidence.ledger !== undefined
+	) {
+		return result;
+	}
+	return {
+		...result,
+		evidence: {
+			...result.evidence,
+			txHash: receipt.txHash,
+			ledger: receipt.ledger,
+		},
+	};
+}
+
 /**
  * Evidence for a setup step that did not produce something to assert on.
  *

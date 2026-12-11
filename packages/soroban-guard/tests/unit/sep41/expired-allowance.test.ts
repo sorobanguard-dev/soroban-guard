@@ -16,6 +16,7 @@ import {
 	contractRefusal,
 	okResponse,
 	rejected,
+	restoreResponse,
 	sequencedServer,
 	settledFailure,
 	stubSubmit,
@@ -243,6 +244,25 @@ describe("expiredAllowanceCheck", () => {
 		);
 		expect(result.status).toBe("UNVERIFIABLE");
 		expect(result.actual).toContain("reports 5");
+	});
+
+	// A read can also come back with no answer (archived state) rather
+	// than throw. The result still points at the approval that landed.
+	it("keeps the setup approval's receipt when the read after it returns no answer", async () => {
+		stubSubmit(APPLIED);
+		const result = await expiredAllowanceCheck.run(
+			ctxWithLedger(
+				sequencedServer([
+					okResponse(100n),
+					okResponse(5n),
+					okResponse(0n),
+					restoreResponse(),
+				]),
+			),
+		);
+		expect(result.status).toBe("UNVERIFIABLE");
+		expect(result.evidence.txHash).toBe(APPLIED.txHash);
+		expect(result.evidence.ledger).toBe(APPLIED.ledger);
 	});
 
 	it("keeps the setup approval's receipt when the read-back fails", async () => {
