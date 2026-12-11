@@ -106,6 +106,8 @@ Two real CHECKS.md files, as the tool wrote them against testnet: a
 [conformant token](examples/CHECKS-conformant.md) (16/16, exit 0) and
 [the vulnerable fixture](examples/CHECKS-vulnerable.md) (9 pass,
 2 violations, 5 unverifiable once its accounting went negative; exit 1).
+Both were recorded on 2026-09-30 with soroban-guard 0.4.1, and some of their
+wording has changed since.
 
 To get one for your own token without installing anything, run it at
 [sorobanguard.com/run](https://sorobanguard.com/run) and use
@@ -160,7 +162,7 @@ OWNER_SECRET=$owner SPENDER_SECRET=$spender npx soroban-guard <contract-id> \
 Each secret settles its own address, so `*_ADDRESS` is redundant alongside
 it — supply both only if you want the mismatch checked. Each transfer and
 burn acts on **1 unit**, the smallest amount that proves movement, and
-each settled write reports the before/after quantities with the
+each write a check records comes with its before/after quantities,
 transaction hash and ledger.
 
 Run one signed suite at a time per set of accounts. Concurrent runs can

@@ -17,7 +17,7 @@
 
 ![A signed soroban-guard run on Stellar Testnet: 16 of 16 checks passed, exit 0](docs/readme/hero.svg)
 
-Give it the contract ID of a [SEP-41](https://github.com/stellar/stellar-protocol/blob/master/ecosystem/sep-0041.md) token. It calls the token on Testnet by default. With signing keys it sends transactions and reads the balances and allowances before and after each one. The report lists which parts of SEP-41 held, and gives each signed write's transaction hash and ledger.
+Give it the contract ID of a [SEP-41](https://github.com/stellar/stellar-protocol/blob/master/ecosystem/sep-0041.md) token. It calls the token on Testnet by default. With signing keys it sends transactions and reads the balances and allowances before and after each one. The report lists which parts of SEP-41 held, with the transaction hash and ledger of each write a check records.
 
 ## Transactions in the run above
 
@@ -69,7 +69,7 @@ The transfers and burns move 1 unit each, 4 in all, and `transfer_from-expired` 
 | `transfer-self` | the holder's balance moved from 5 to 6 |
 | `transfer-negative-amount` | a transfer of -1 succeeded, and the holder gained |
 
-The [full report](docs/examples/CHECKS-vulnerable.md) has every check and its evidence.
+The [full report](docs/examples/CHECKS-vulnerable.md) has every check and its evidence. It was recorded on 2026-09-30 with soroban-guard 0.4.1, and some of its wording has changed since.
 
 ## Recorded runs
 
