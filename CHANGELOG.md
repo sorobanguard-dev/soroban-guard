@@ -18,13 +18,14 @@ log, not here.
 ### Fixed
 
 - `transfer_from-expired` reads the standing allowance before its setup
-  approval and approves an amount it can tell apart from it, so an older
-  grant can no longer pass for the short-lived one. A token that ignores
-  the approval gets UNVERIFIABLE instead of a false FAIL; a correct token
-  still gets a verdict.
-- When a read right after a setup approval fails, `transfer_from`,
-  `burn_from` and `transfer_from-expired` keep the approval's transaction
-  hash and ledger in their evidence.
+  approval and approves an amount it can tell apart from it. A token that
+  ignores the approval now gets UNVERIFIABLE where it used to get a false
+  FAIL, as long as nothing else spends from the allowance during the
+  check. A correct token still gets a verdict.
+- `transfer_from`, `burn_from` and `transfer_from-expired` record their
+  setup approval in new `setupTxHash` and `setupLedger` evidence fields,
+  whatever happens after it. Text and Markdown reports show them as
+  "setup tx" and "setup ledger".
 - Refusals record the ledger they were seen at, so a refusal can be placed
   in time without a transaction hash.
 - The browser checker refuses a signature that does not say which account

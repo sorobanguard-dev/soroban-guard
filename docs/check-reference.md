@@ -296,8 +296,10 @@ stand in for the short one: a token that ignores `approve` would leave it
 there, and the spend after the wait would use it. So the check approves an
 amount the read-back can tell apart: 1, or 2 when a grant of 1 is already
 standing. It goes on only when the read-back equals that amount, and
-reports UNVERIFIABLE when the token ignored, added to or capped the
-approval.
+reports UNVERIFIABLE when it does not. A token that adds to a standing 0,
+or caps at or above the requested amount, reads back the same as a
+correct one, so the check cannot tell those apart. It also assumes nothing
+else spends from the allowance while it runs.
 
 Every read after the wait, and the spend's simulation, comes from the
 ledger the wait observed or a later one. A refusal counts only when one
