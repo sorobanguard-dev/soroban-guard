@@ -8,13 +8,12 @@
 // the repository, where Node strips types).
 import { copyFileSync, readFileSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { absoluteLinks } from "./readme-links.ts";
+import { absoluteLinks, versionUrls } from "./readme-links.ts";
 
 const pkg = fileURLToPath(new URL("..", import.meta.url));
 const root = fileURLToPath(new URL("../../..", import.meta.url));
-const REPO = "https://github.com/sorobanguard-dev/soroban-guard/blob/main/";
-const RAW =
-	"https://raw.githubusercontent.com/sorobanguard-dev/soroban-guard/main/";
+const { version } = JSON.parse(readFileSync(`${pkg}package.json`, "utf8"));
+const { repo: REPO, raw: RAW } = versionUrls(version);
 
 const { text, changed } = absoluteLinks(
 	readFileSync(`${root}README.md`, "utf8"),

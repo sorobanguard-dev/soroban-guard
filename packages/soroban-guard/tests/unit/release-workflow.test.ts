@@ -204,6 +204,26 @@ describe.skipIf(process.platform === "win32")(
 			expect(result.uploads).toBe("");
 		});
 
+		it("says a rerun repacked the tarball when the registry version was already there", () => {
+			const result = publish({ replies: ["200"], registryMatches: false });
+			expect(result.status, result.output).toBe(1);
+			expect(result.output).toContain("rerun repacked the tarball");
+			expect(result.uploads).toBe("");
+		});
+
+		it("reads the Node version from .nvmrc and builds the site in the package job", () => {
+			const [packageJob = "", publishJob = ""] = workflow.split("\n  publish:");
+			for (const job of [packageJob, publishJob]) {
+				expect(job).not.toContain("node-version: 24");
+			}
+			expect(publishJob).toContain("node-version-file: .nvmrc");
+			expect(publishJob.indexOf("actions/checkout@")).toBeGreaterThan(-1);
+			expect(publishJob.indexOf("actions/checkout@")).toBeLessThan(
+				publishJob.indexOf("actions/setup-node@"),
+			);
+			expect(packageJob).toContain("pnpm --filter @soroban-guard/web build");
+		});
+
 		it("fails on an initial server error instead of retrying", () => {
 			const result = publish({ replies: ["500"] });
 			expect(result.status).toBe(1);

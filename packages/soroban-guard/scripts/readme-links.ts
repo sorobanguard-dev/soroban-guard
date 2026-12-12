@@ -14,6 +14,21 @@
  * `<img src="path">`, go to `raw`, since an image must load the file itself
  * and a GitHub page is HTML.
  */
+/**
+ * The GitHub page and raw-file bases for one release tag, such as
+ * `v0.5.4`. Each published README points at its own release, so links
+ * keep resolving to the tree that release was cut from.
+ */
+export function versionUrls(version: string): {
+	repo: string;
+	raw: string;
+} {
+	return {
+		repo: `https://github.com/sorobanguard-dev/soroban-guard/blob/v${version}/`,
+		raw: `https://raw.githubusercontent.com/sorobanguard-dev/soroban-guard/v${version}/`,
+	};
+}
+
 const RELATIVE_IMAGE =
 	/(!\[[^\]]*\])\((?!https?:|#|mailto:|tel:|data:|\/\/)(?:\.\/)?([^)\s]+)\)/g;
 const RELATIVE_LINK =

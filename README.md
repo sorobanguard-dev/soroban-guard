@@ -17,7 +17,7 @@
 
 ![A signed soroban-guard run on Stellar Testnet: 16 of 16 checks passed, exit 0](docs/readme/hero.svg)
 
-Give it the contract ID of a [SEP-41](https://github.com/stellar/stellar-protocol/blob/master/ecosystem/sep-0041.md) token. It calls the token on Testnet by default. With signing keys it sends transactions and reads the balances and allowances before and after each one. The report lists which parts of SEP-41 held, with the transaction hash and ledger of each write a check records.
+Give it the contract ID of a [SEP-41](https://github.com/stellar/stellar-protocol/blob/master/ecosystem/sep-0041.md) token. It calls the token on Testnet by default. With signing keys it sends transactions and reads the balances and allowances before and after each one. The report lists which parts of SEP-41 held, with the transaction hash of each write a check records, and its ledger where the report has one.
 
 ## Transactions in the run above
 
@@ -60,7 +60,7 @@ OWNER_SECRET=$owner SPENDER_SECRET=$spender npx soroban-guard <contract-id> \
 
 The transfers and burns move 1 unit each, 4 in all, and `transfer_from-expired` needs a fifth unit present. So the holder needs 5 units plus XLM for fees. [Checking writes](docs/usage.md#checking-writes) covers what a signed run spends.
 
-## What a failure looks like
+## A token that fails
 
 [`fixtures/vulnerable-token`](fixtures/vulnerable-token) in this repository exports all ten SEP-41 functions with the right signatures. On a signed Testnet run, two checks fail:
 
@@ -73,7 +73,7 @@ The [full report](docs/examples/CHECKS-vulnerable.md) has every check and its ev
 
 ## Recorded runs
 
-![Recorded Testnet runs. Soroban Example Token (SET): 16 pass of 16. OpenZeppelin Pausable Token (OZPT): 16 pass of 16. Custom-asset SAC (TEST): 16 pass of 16. Native XLM (SAC): 14 pass, 2 fail of 16.](docs/readme/results.svg)
+![Recorded Testnet runs. Soroban Example Token (SET): 16 passed of 16. OpenZeppelin Pausable Token (OZPT): 16 passed of 16. Custom-asset SAC (TEST): 16 passed of 16. Native XLM (SAC): 14 passed, 2 failed of 16.](docs/readme/results.svg)
 
 Each bar is a signed Testnet run saved by the tool. Each report lists the transactions its checks recorded:
 
