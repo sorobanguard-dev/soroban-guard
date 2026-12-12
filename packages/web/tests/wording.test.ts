@@ -81,6 +81,21 @@ describe("explainFailure", () => {
 		expect(explainFailure(refused)).toMatch(/too little XLM/);
 	});
 
+	// Verbatim shape from the suite's declined-send error: the decoded
+	// result code in camelCase, not the JSON dump's snake_case.
+	it("names a declined send by its camelCase result code", () => {
+		const declinedSend = `the network did not accept transaction ${"ab".repeat(32)} (ERROR: txInsufficientFee)`;
+		expect(explainFailure(declinedSend)).toMatch(/fee was lowered/);
+	});
+
+	it("reads a camelCase code in the JSON form too", () => {
+		expect(
+			explainFailure(
+				'{ "errorResult": { "result": "txInsufficientBalance" } }',
+			),
+		).toMatch(/too little XLM/);
+	});
+
 	it("says nothing about an error it does not recognise", () => {
 		expect(explainFailure("fetch failed")).toBeUndefined();
 		expect(

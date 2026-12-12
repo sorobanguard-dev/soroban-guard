@@ -89,6 +89,13 @@ class Stand {
 	focus(): void {
 		activeElement = this;
 	}
+	/** Selects a field's contents, as the copy fallback does. */
+	select(): void {}
+	removed = false;
+	remove(): void {
+		this.removed = true;
+	}
+	style: Record<string, string> = {};
 	/** Run every listener for `type` to the end. */
 	async fire(type: string): Promise<void> {
 		await Promise.all(
@@ -239,6 +246,339 @@ it("leads with a finding and links to its row and evidence", async () => {
 	expect(
 		evidence.children.map((child) => (child as Stand).textContent),
 	).toContain("0 → 2");
+});
+
+it("shows the confirming approval's transaction, ledger and state", async () => {
+	const confirm = "ab".repeat(32);
+	const result: CheckResult = {
+		id: "sep41-approve",
+		clause: "SEP-41 §approve",
+		layer: "behavior",
+		requirement: "required",
+		status: "PASS",
+		expected: "approve sets the spender's allowance to the given amount",
+		actual: "allowance is 2 after approving 2 over 1",
+		evidence: {
+			before: { allowance: "0" },
+			after: { allowance: "1" },
+			txHash: HASH,
+			ledger: 123,
+			confirmTxHash: confirm,
+			confirmLedger: 124,
+			confirmAfter: { allowance: "2" },
+		},
+		durationMs: 8,
+	};
+	vi.mocked(run.runChecks).mockResolvedValueOnce({
+		results: [result],
+		exitCode: 0,
+	});
+
+	await submit();
+
+	const row = element("rows").children[0] as Stand;
+	await (row.children[3] as Stand).fire("click");
+	const evidence = (row.children[4] as Stand).children[0] as Stand;
+	const cells = evidence.children.filter(
+		(child): child is Stand => child instanceof Stand,
+	);
+	const link = cells
+		.flatMap((cell) => cell.children)
+		.find(
+			(child): child is Stand =>
+				child instanceof Stand && child.href.includes(confirm),
+		);
+	expect(link?.href).toBe(
+		`https://stellar.expert/explorer/testnet/tx/${confirm}`,
+	);
+	expect(cells.map((cell) => cell.textContent)).toContain("CONFIRM LEDGER");
+	expect(cells.map((cell) => cell.textContent)).toContain("124");
+	expect(cells.map((cell) => cell.textContent)).toContain(
+		"allowance (confirm after, base units)",
+	);
+	expect(cells.map((cell) => cell.textContent)).toContain("2");
+});
+
+describe("an invalid field", () => {
+	it("points at its own error element and restores its hint when valid", async () => {
+		const contract = element("contract");
+		contract.value = WALLET;
+		await contract.fire("input");
+		expect(contract.attributes.get("aria-invalid")).toBe("true");
+		expect(contract.attributes.get("aria-describedby")).toBe("contract-error");
+		expect(element("contract-error").textContent).toContain(
+			"account address (it starts with G)",
+		);
+
+		contract.value = DEMO_CONTRACT;
+		await contract.fire("input");
+		expect(contract.attributes.has("aria-invalid")).toBe(false);
+		expect(contract.attributes.get("aria-describedby")).toBe("contract-hint");
+		expect(element("contract-error").textContent).toBe("");
+	});
+
+	it("does the same for the counterparty on submit", async () => {
+		const spender = element("spender");
+		spender.value = "not-an-address";
+		await submit();
+		expect(spender.attributes.get("aria-invalid")).toBe("true");
+		expect(spender.attributes.get("aria-describedby")).toBe("spender-error");
+		expect(element("spender-error").textContent).toContain(
+			"counterparty must be an account address",
+		);
+
+		spender.value = "";
+		vi.mocked(run.runChecks).mockResolvedValue({ results: [], exitCode: 0 });
+		await submit();
+		expect(spender.attributes.has("aria-invalid")).toBe(false);
+		expect(spender.attributes.get("aria-describedby")).toBe("spender-hint");
+		expect(element("spender-error").textContent).toBe("");
+	});
+
+	it("keeps the field error when a later status message arrives", async () => {
+		vi.mocked(run.runChecks).mockResolvedValue({
+			results: [
+				{
+					id: "sep41-transfer",
+					clause: "SEP-41 §transfer",
+					layer: "behavior" as const,
+					requirement: "required" as const,
+					status: "PASS" as const,
+					expected: "one unit moves",
+					actual: "holder -1, recipient +1",
+					evidence: {},
+					durationMs: 1,
+				},
+			],
+			exitCode: 0,
+		});
+		await submit();
+
+		const spender = element("spender");
+		spender.value = "not-an-address";
+		await submit();
+		const errorText = element("spender-error").textContent;
+		expect(errorText).toContain("counterparty must be an account address");
+
+		vi.stubGlobal("navigator", {
+			clipboard: { writeText: vi.fn().mockResolvedValue(undefined) },
+		});
+		await element("copy-md").fire("click");
+		await vi.waitFor(() =>
+			expect(element("wallet-state").textContent).toContain(
+				"Copied the report to the clipboard",
+			),
+		);
+
+		expect(element("spender-error").textContent).toBe(errorText);
+		expect(spender.attributes.get("aria-describedby")).toBe("spender-error");
+	});
+});
+
+describe("the faucet button", () => {
+	it("says why it does nothing with no wallet connected", async () => {
+		const freighter = await import("../src/scripts/freighter.ts");
+		vi.mocked(freighter.connect).mockRejectedValueOnce(new Error("no wallet"));
+		await element("connect").fire("click");
+
+		await element("faucet").fire("click");
+
+		expect(element("wallet-state").textContent).toContain(
+			"Connect Varial before claiming",
+		);
+	});
+
+	it("says why it is blocked while a run is going", async () => {
+		vi.mocked(run.runChecks).mockReturnValueOnce(new Promise(() => {}));
+		const done = submit();
+		await vi.waitFor(() => expect(run.runChecks).toHaveBeenCalled());
+
+		await element("faucet").fire("click");
+
+		expect(element("wallet-state").textContent).toContain(
+			"A run is in progress",
+		);
+		done.catch(() => undefined);
+	});
+});
+
+describe("the wallet network check", () => {
+	it("stops waiting when the extension never answers", async () => {
+		const freighter = await import("../src/scripts/freighter.ts");
+		vi.mocked(freighter.walletNetwork).mockReturnValueOnce(
+			new Promise(() => {}),
+		);
+		vi.useFakeTimers();
+		try {
+			const done = element("connect").fire("click");
+			await vi.advanceTimersByTimeAsync(5_000);
+			await done;
+		} finally {
+			vi.useRealTimers();
+		}
+
+		expect(element("wallet-state").textContent).toBe(freighter.WALLET_MISSING);
+	});
+});
+
+describe("the copy buttons", () => {
+	const oneResult = {
+		results: [
+			{
+				id: "sep41-transfer",
+				clause: "SEP-41 §transfer",
+				layer: "behavior" as const,
+				requirement: "required" as const,
+				status: "PASS" as const,
+				expected: "one unit moves",
+				actual: "holder -1, recipient +1",
+				evidence: {},
+				durationMs: 1,
+			},
+		],
+		exitCode: 0,
+	};
+
+	it("announces a successful copy", async () => {
+		vi.mocked(run.runChecks).mockResolvedValueOnce(oneResult);
+		await submit();
+		vi.stubGlobal("navigator", {
+			clipboard: { writeText: vi.fn().mockResolvedValue(undefined) },
+		});
+
+		await element("copy-md").fire("click");
+
+		expect(element("wallet-state").textContent).toContain(
+			"Copied the report to the clipboard",
+		);
+	});
+
+	it("selects the text and says so when the clipboard is blocked", async () => {
+		vi.mocked(run.runChecks).mockResolvedValueOnce(oneResult);
+		await submit();
+		vi.stubGlobal("navigator", {
+			clipboard: { writeText: vi.fn().mockRejectedValue(new Error("blocked")) },
+		});
+
+		await element("copy-md").fire("click");
+
+		expect(element("copy-md").textContent).toBe("Selected");
+		expect(element("wallet-state").textContent).toContain(
+			"Clipboard access was blocked",
+		);
+		expect(
+			(document.body as unknown as Stand).children.some(
+				(child) => child instanceof Stand,
+			),
+		).toBe(true);
+	});
+
+	it("reuses one fallback field when the clipboard stays blocked", async () => {
+		vi.mocked(run.runChecks).mockResolvedValue(oneResult);
+		await submit();
+		vi.stubGlobal("navigator", {
+			clipboard: { writeText: vi.fn().mockRejectedValue(new Error("blocked")) },
+		});
+
+		await element("copy-md").fire("click");
+		await element("copy-md").fire("click");
+
+		const fields = (document.body as unknown as Stand).children.filter(
+			(child): child is Stand => child instanceof Stand,
+		);
+		expect(fields).toHaveLength(1);
+		expect(new Set(fields).size).toBe(1);
+		expect(fields[0]?.attributes.get("aria-label")).toBe(
+			"Report text for manual copying",
+		);
+		expect(fields[0]?.attributes.get("aria-describedby")).toBe("wallet-state");
+		expect(element("wallet-state").textContent).toContain(
+			"press your browser's copy shortcut",
+		);
+	});
+
+	/** The fallback fields a blocked copy has left on the page. */
+	const fallbackFields = (): Stand[] =>
+		(document.body as unknown as Stand).children.filter(
+			(child): child is Stand => child instanceof Stand && child.value !== "",
+		);
+
+	it("removes the fallback field once a copy succeeds", async () => {
+		vi.mocked(run.runChecks).mockResolvedValue(oneResult);
+		await submit();
+		const clipboard = vi
+			.fn()
+			.mockRejectedValueOnce(new Error("blocked"))
+			.mockResolvedValueOnce(undefined)
+			.mockRejectedValueOnce(new Error("blocked"));
+		vi.stubGlobal("navigator", { clipboard: { writeText: clipboard } });
+
+		await element("copy-md").fire("click");
+		const [field] = fallbackFields();
+		expect(field?.removed).toBe(false);
+
+		await element("copy-md").fire("click");
+		await vi.waitFor(() => expect(field?.removed).toBe(true));
+
+		await element("copy-md").fire("click");
+		const fresh = fallbackFields().filter((candidate) => candidate !== field);
+		expect(fresh).toHaveLength(1);
+		expect(fresh[0]?.removed).toBe(false);
+	});
+
+	it("removes the fallback field when a new run starts", async () => {
+		vi.mocked(run.runChecks).mockResolvedValue(oneResult);
+		await submit();
+		vi.stubGlobal("navigator", {
+			clipboard: { writeText: vi.fn().mockRejectedValue(new Error("blocked")) },
+		});
+		await element("copy-md").fire("click");
+		const [field] = fallbackFields();
+		expect(field?.removed).toBe(false);
+
+		vi.mocked(run.runChecks).mockResolvedValue({ results: [], exitCode: 0 });
+		await submit();
+
+		expect(field?.removed).toBe(true);
+	});
+});
+
+describe("a run with none of the token held", () => {
+	it("runs the reads only, without the owner's signer, on the second press", async () => {
+		const freighter = await import("../src/scripts/freighter.ts");
+		// A non-demo contract, so the demo faucet gate does not stop the
+		// run before the reads-only confirmation.
+		element("contract").value =
+			"CDYOSYSK6C334LXIZULHLKOYRKF4HBQHLK7EIH5VEHQDCTJIBPZOHGXY";
+		await element("contract").fire("input");
+		vi.mocked(run.tokenBalance).mockResolvedValue(0n);
+		vi.mocked(run.runChecks).mockResolvedValue({ results: [], exitCode: 0 });
+
+		await submit();
+		expect(run.runChecks).not.toHaveBeenCalled();
+		expect(element("wallet-state").textContent).toContain(
+			"press Run again to run the reads only",
+		);
+
+		vi.mocked(freighter.freighterSigner).mockClear();
+		await submit();
+
+		expect(run.runChecks).toHaveBeenCalledOnce();
+		const request = vi.mocked(run.runChecks).mock.calls[0]?.[0];
+		// No owner signer is held, so no write is signed with the wallet:
+		// the write checks report the missing key instead.
+		expect(request?.ownerSigner).toBeNull();
+		expect(freighter.freighterSigner).not.toHaveBeenCalled();
+	});
+
+	it("holds the owner's signer when the wallet holds the token", async () => {
+		vi.mocked(run.runChecks).mockResolvedValue({ results: [], exitCode: 0 });
+
+		await submit();
+
+		const request = vi.mocked(run.runChecks).mock.calls[0]?.[0];
+		expect(request?.ownerSigner).toBeUndefined();
+	});
 });
 
 describe("the page after a run left a cleanup owed", () => {
@@ -555,6 +895,29 @@ describe("the page after a run left a write unresolved", () => {
 		await submit();
 		expect(run.runChecks).toHaveBeenCalledTimes(2);
 		expect(floorOfRun(1)).toBe(230);
+	});
+
+	it("shows a looked-up write that did not go through as an error", async () => {
+		vi.mocked(run.runChecks)
+			.mockResolvedValueOnce({
+				results: [],
+				exitCode: 0,
+				settledThrough: 130,
+				unresolvedWrite: WRITE,
+			})
+			.mockResolvedValue({ results: [], exitCode: 0 });
+		vi.mocked(run.transactionStatus).mockResolvedValue({
+			failed: "the run's transaction failed on the ledger",
+			ledger: 240,
+		});
+
+		await submit();
+		await submit();
+
+		expect(element("wallet-state").textContent).toBe(
+			`The run's transaction ${WRITE.txHash} did not go through: the run's transaction failed on the ledger.`,
+		);
+		expect(element("wallet-state").dataset.tone).toBe("error");
 	});
 
 	it("runs again from the ledger the write landed in", async () => {

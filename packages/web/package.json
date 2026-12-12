@@ -12,7 +12,8 @@
 		"preview": "astro preview",
 		"typecheck": "astro sync && tsc --noEmit",
 		"test": "vitest run tests",
-		"test:coverage": "vitest run tests --coverage"
+		"test:coverage": "vitest run tests --coverage",
+		"test:live": "vitest run tests/demo.live.test.ts tests/results.live.test.ts"
 	},
 	"dependencies": {
 		"@stellar/freighter-api": "6.0.1",

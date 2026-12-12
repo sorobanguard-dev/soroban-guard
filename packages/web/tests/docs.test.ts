@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { parseChangelog, RELEASES } from "../src/data/changelog.ts";
 import {
@@ -5,7 +6,7 @@ import {
 	parseCheckReference,
 } from "../src/data/check-reference.ts";
 import { type Block, blocks, inline } from "../src/data/markdown.ts";
-import { RECORDED_RUN } from "../src/data/recorded-run.ts";
+import { RECORDED_CONTRACT, RECORDED_RUN } from "../src/data/recorded-run.ts";
 
 /**
  * The /changelog and /checks pages are built from the repository's own
@@ -207,5 +208,79 @@ describe("check-reference.md", () => {
 			parseCheckReference("# Checks reference\n\n## Verdicts\n\n- `PASS`\n")
 				.groups,
 		).toEqual([]);
+	});
+});
+
+describe("the recorded run", () => {
+	// The rows of the 2026-09-27 run against `fixtures/vulnerable-token`
+	// whose check settled a write on the ledger. Every other row read,
+	// was refused at simulation, or stopped on a premise before writing,
+	// so a transaction link on one of those would claim a write it never
+	// made.
+	const SETTLED_A_WRITE = new Set([
+		"sep41-transfer-zero-amount",
+		"sep41-transfer-self",
+		"sep41-transfer-negative-amount",
+		"sep41-approve",
+		"sep41-burn",
+	]);
+
+	// `docs/verification.md` logs each live run under its contract, with
+	// the transactions that run produced. The recorded run's contract is
+	// `CDYOSYSK…`; the log's per-check transaction table belongs to the
+	// TEST asset contract logged before it.
+	const log = readFileSync(
+		new URL("../../../docs/verification.md", import.meta.url),
+		"utf8",
+	);
+	const hashesIn = (section: string): Set<string> =>
+		new Set(section.match(/[0-9a-f]{64}/g) ?? []);
+	const sectionFor = (contract: string): string => {
+		const at = log.indexOf(contract);
+		const next = log.indexOf("\n## Run of", at + contract.length);
+		return at === -1 ? "" : log.slice(at, next === -1 ? undefined : next);
+	};
+
+	// No row carries a hash today: the log of this run prints no per-check
+	// transactions, so there is no hash of this contract's to link. Pinned
+	// here so the guards below cannot pass by looping over nothing.
+	it("carries no transaction hash on any row", () => {
+		expect(RECORDED_RUN.every((row) => row.txHash === undefined)).toBe(true);
+	});
+
+	it("links a transaction only from a row whose check settled a write", () => {
+		for (const row of RECORDED_RUN) {
+			if (row.txHash !== undefined) {
+				expect(SETTLED_A_WRITE.has(row.id), row.id).toBe(true);
+			}
+		}
+	});
+
+	it("links no transaction from another contract's run", () => {
+		const recordedSection = sectionFor(RECORDED_CONTRACT);
+		const otherRun = sectionFor(
+			"CARQGEM3RDSWA2SRZDL6LDBOEQWQHS74BOL5V62QXIGMOBIMIX5YTYYN",
+		);
+		expect(recordedSection).not.toBe("");
+		expect(otherRun).not.toBe("");
+		for (const row of RECORDED_RUN) {
+			if (row.txHash === undefined) {
+				continue;
+			}
+			expect(hashesIn(otherRun).has(row.txHash), row.id).toBe(false);
+			expect(hashesIn(recordedSection).has(row.txHash), row.id).toBe(true);
+		}
+	});
+});
+
+describe("the checker warning", () => {
+	it("says approvals overwrite a counterparty's standing allowance", () => {
+		const astro = readFileSync(
+			new URL("../src/components/Checker.astro", import.meta.url),
+			"utf8",
+		).replace(/\s+/g, " ");
+		expect(astro).toContain(
+			"approve check and the expired-allowance setup overwrite any standing allowance between this wallet and a named counterparty",
+		);
 	});
 });

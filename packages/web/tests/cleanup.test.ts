@@ -690,6 +690,49 @@ describe("runChecks cleanup", () => {
 		});
 	});
 
+	// A reads-only run signs nothing at all: no temporary spender is
+	// funded or trustlined, and neither party holds a signer. The spender
+	// is a keyless generated address, the shape a failed setup leaves.
+	it("sets up no spender account and signs nothing in a reads-only run", async () => {
+		vi.mocked(inspectContract).mockResolvedValue({
+			kind: "native",
+			stellarAsset: true,
+		});
+		vi.mocked(interpretSimulation).mockReturnValue({
+			kind: "ok",
+			type: "scvString",
+			value: `TEST:${OWNER}`,
+		});
+		const send = vi
+			.spyOn(rpc.Server.prototype, "sendTransaction")
+			.mockResolvedValue({
+				status: "PENDING",
+				hash: "",
+			} as unknown as rpc.Api.SendTransactionResponse);
+		vi.spyOn(rpc.Server.prototype, "getTransaction").mockResolvedValue({
+			status: rpc.Api.GetTransactionStatus.SUCCESS,
+			ledger: 321,
+		} as rpc.Api.GetTransactionResponse);
+
+		const outcome = await runChecks({ ...REQUEST, ownerSigner: null });
+
+		expect(fundAccountInLedger).not.toHaveBeenCalled();
+		expect(send).not.toHaveBeenCalled();
+		expect(
+			vi.mocked(simulateRead).mock.calls.map(([, , call]) => call.method),
+		).not.toContain("name");
+		const ctx = vi.mocked(runSuite).mock.calls[0]?.[1] as Sep41Context;
+		expect(ctx.parties.owner.signer).toBeUndefined();
+		expect(ctx.parties.spender.signer).toBeUndefined();
+		expect(ctx.parties.spender.isThrowaway).toBe(true);
+		expect(ctx.parties.spender.address).not.toBe(OWNER);
+		expect(() =>
+			Keypair.fromPublicKey(ctx.parties.spender.address),
+		).not.toThrow();
+		expect(outcome.cleanup).toBeUndefined();
+		expect(outcome.spenderSetupFailed).toBeUndefined();
+	});
+
 	// The setup's own transactions count like the suite's writes.
 	it("holds the suite to the ledger the temporary account's funding landed in", async () => {
 		vi.mocked(fundAccountInLedger).mockResolvedValue(300);

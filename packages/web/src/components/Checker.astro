@@ -49,6 +49,10 @@ import "../styles/report.css";
 					a token balance.
 				</li>
 				<li>
+					The approve check and the expired-allowance setup overwrite any
+					standing allowance between this wallet and a named counterparty.
+				</li>
+				<li>
 					The page creates a temporary spender account whose key lives only
 					in this tab; keep the tab open until the send-back finishes.
 				</li>
@@ -74,6 +78,7 @@ import "../styles/report.css";
 						Use the demo token
 					</button>
 				</p>
+				<p id={REQUIRED_IDS.contractError} class="field-error"></p>
 			</div>
 
 			<details class="advanced">
@@ -96,6 +101,7 @@ import "../styles/report.css";
 						tries to return tokens it receives after the run, except native
 						XLM. A supplied address can receive transfers but cannot sign.
 					</p>
+					<p id={REQUIRED_IDS.spenderError} class="field-error"></p>
 				</div>
 			</details>
 		</div>
@@ -325,6 +331,17 @@ import "../styles/report.css";
 		margin: 0;
 		font-size: 12px;
 		color: var(--faint);
+	}
+
+	.field-error {
+		margin: 0;
+		font-size: 12px;
+		color: var(--fail);
+		overflow-wrap: anywhere;
+	}
+
+	.field-error:empty {
+		display: none;
 	}
 
 	.actions {
