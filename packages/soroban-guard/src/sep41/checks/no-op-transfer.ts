@@ -178,6 +178,9 @@ function buildNoOpCheck(variant: NoOpVariant) {
 								: { recipient: `${recipientBefore}` }),
 						},
 						error: reading.diagnostics,
+						...(reading.simulationLedger === undefined
+							? {}
+							: { ledger: reading.simulationLedger }),
 					},
 					durationMs: elapsed(),
 				};

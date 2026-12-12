@@ -12,6 +12,7 @@ import { RPC_TIMEOUT_MS } from "./core/invoke.ts";
 import { renderJsonReport } from "./core/json-report.ts";
 import { renderMarkdownReport } from "./core/md-report.ts";
 import { renderPretty } from "./core/pretty.ts";
+import { redactCheckResult } from "./core/redact-result.ts";
 import {
 	exitCodeFor,
 	publicRpcUrl,
@@ -427,16 +428,7 @@ const target: string = contractId;
  * that names the RPC URL.
  */
 function redactResult(result: CheckResult): CheckResult {
-	const { error } = result.evidence;
-	return {
-		...result,
-		actual: redactForOutput(result.actual),
-		expected: redactForOutput(result.expected),
-		evidence:
-			error === undefined
-				? result.evidence
-				: { ...result.evidence, error: redactForOutput(error) },
-	};
+	return redactCheckResult(result, redactForOutput);
 }
 
 function render(results: readonly CheckResult[]): string {
@@ -565,10 +557,18 @@ async function assess(): Promise<CheckResult[]> {
 			);
 			if (parties.spender.signer !== undefined) {
 				progress?.stage("checking spender account funding");
-				noteSettled(
-					soundness,
-					await fundAccountInLedger(server, parties.spender.address),
-				);
+				// The spender signs four checks. If it cannot be funded, those
+				// four report it and the rest of the run goes on.
+				try {
+					noteSettled(
+						soundness,
+						await fundAccountInLedger(server, parties.spender.address),
+					);
+				} catch (error) {
+					process.stderr.write(
+						`${redactForOutput(`warning: the spender account could not be funded (${errorText(error)}); the checks it signs will report it`)}\n`,
+					);
+				}
 			}
 		}
 		progress?.stage("loading owner account");

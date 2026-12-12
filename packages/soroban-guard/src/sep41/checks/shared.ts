@@ -207,6 +207,53 @@ export const SETTLED_FAILURE_ACTUAL =
 	"the write reached the ledger and failed there rather than being refused by the contract; the cause is not recoverable from the response";
 
 /**
+ * Evidence for a refusal. A refusal has no transaction hash, so the ledger
+ * the simulation saw it at is what places it in time; it is recorded when
+ * the RPC reported one.
+ */
+export function refusalEvidence(
+	diagnostics: string,
+	simulationLedger?: number,
+): CheckResult["evidence"] {
+	return simulationLedger === undefined
+		? { error: diagnostics }
+		: { error: diagnostics, ledger: simulationLedger };
+}
+
+/** The receipt of a setup approval that landed. */
+export interface SetupReceipt {
+	readonly txHash: string;
+	readonly ledger: number;
+}
+
+/**
+ * A result reached after a setup approval landed, pointing at that
+ * approval when the result has no transaction or ledger of its own. A
+ * failure after the setup, whether thrown or returned, then still names a
+ * transaction this check settled.
+ */
+export function withSetupReceipt(
+	result: CheckResult,
+	receipt: SetupReceipt | undefined,
+): CheckResult {
+	if (
+		receipt === undefined ||
+		result.evidence.txHash !== undefined ||
+		result.evidence.ledger !== undefined
+	) {
+		return result;
+	}
+	return {
+		...result,
+		evidence: {
+			...result.evidence,
+			txHash: receipt.txHash,
+			ledger: receipt.ledger,
+		},
+	};
+}
+
+/**
  * Evidence for a setup step that did not produce something to assert on.
  *
  * A timeout that named its hash keeps it — the attempt may yet apply and a

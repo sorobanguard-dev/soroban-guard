@@ -9,6 +9,7 @@ import {
 	sequencedServer,
 	settledFailure,
 	stubSubmit,
+	withFields,
 	writeCtx,
 } from "../fixtures.ts";
 
@@ -40,6 +41,21 @@ afterEach(() => {
 
 describe("unauthorizedTransferFromCheck", () => {
 	// The whole point: refusing is correct behaviour, so it is the PASS.
+	it("records the ledger the refusal was seen at", async () => {
+		stubSubmit(
+			withFields(rejected("HostError: Error(Contract, #4)"), {
+				simulationLedger: 4321,
+			}),
+		);
+		const result = await unauthorizedTransferFromCheck.run(
+			ctxWith(
+				sequencedServer([okResponse(0n), okResponse(100n), okResponse(5n)]),
+			),
+		);
+		expect(result.status).toBe("PASS");
+		expect(result.evidence.ledger).toBe(4321);
+	});
+
 	it("PASSes when the contract refuses a spend with no allowance", async () => {
 		stubSubmit(rejected("HostError: Error(Contract, #4)"));
 		const result = await unauthorizedTransferFromCheck.run(

@@ -10,6 +10,7 @@ import {
 	settledFailure,
 	signerFor,
 	stubSubmit,
+	withFields,
 	writeCtx,
 } from "../fixtures.ts";
 
@@ -208,6 +209,24 @@ describe("approveCheck", () => {
 		const ctx = writeCtx(sequencedServer([okResponse(1n), okResponse(1n)]));
 		expect((await approveCheck.run(ctx)).status).toBe("UNVERIFIABLE");
 		expect(ctx.establishedAllowances.size).toBe(0);
+	});
+
+	// The first approval's ledger is already in the evidence; the refused
+	// confirmation is placed by its own simulation ledger.
+	it("records the ledger a refused confirmation was seen at", async () => {
+		vi.spyOn(invoke, "submitWrite")
+			.mockResolvedValueOnce(APPLIED)
+			.mockResolvedValueOnce(
+				withFields(rejected("HostError: Error(Contract, #8)"), {
+					simulationLedger: 4321,
+				}),
+			);
+		const result = await approveCheck.run(
+			writeCtx(sequencedServer([okResponse(0n), okResponse(1n)])),
+		);
+		expect(result.status).toBe("FAIL");
+		expect(result.evidence.ledger).toBe(APPLIED.ledger);
+		expect(result.evidence.confirmLedger).toBe(4321);
 	});
 
 	it("keeps the grant registered when approve PASSes", async () => {

@@ -198,6 +198,9 @@ export const negativeAmountTransferCheck = {
 						recipient: `${recipient.amount}`,
 					},
 					error: reading.diagnostics,
+					...(reading.simulationLedger === undefined
+						? {}
+						: { ledger: reading.simulationLedger }),
 				},
 				durationMs: elapsed(),
 			};

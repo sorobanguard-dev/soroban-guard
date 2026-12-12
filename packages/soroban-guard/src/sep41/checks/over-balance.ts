@@ -202,6 +202,9 @@ export const overBalanceTransferCheck = {
 						recipient: `${recipient.amount}`,
 					},
 					error: reading.diagnostics,
+					...(reading.simulationLedger === undefined
+						? {}
+						: { ledger: reading.simulationLedger }),
 				},
 				durationMs: elapsed(),
 			};

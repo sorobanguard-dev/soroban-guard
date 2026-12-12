@@ -1,5 +1,6 @@
 import {
 	Account,
+	nativeToScVal,
 	type rpc,
 	scValToNative,
 	type Transaction,
@@ -15,6 +16,7 @@ import {
 	contractRefusal,
 	okResponse,
 	rejected,
+	restoreResponse,
 	sequencedServer,
 	settledFailure,
 	stubSubmit,
@@ -66,7 +68,7 @@ function ctxWithLedger(
 
 /**
  * Reads before the submit, in order: holder and recipient as premises, the
- * allowance read back to confirm the setup approval actually created a
+ * standing allowance (none), the allowance read back to confirm the setup approval actually created a
  * grant, then the post-wait re-reads of holder and recipient, and finally
  * the post-wait allowance.
  *
@@ -78,6 +80,7 @@ function ctxWithLedger(
 const PREMISE = [
 	okResponse(100n),
 	okResponse(5n),
+	okResponse(0n),
 	okResponse(1n),
 	okResponse(100n),
 	okResponse(5n),
@@ -146,6 +149,7 @@ describe("expiredAllowanceCheck", () => {
 				sequencedServer([
 					okResponse(100n), // holder premise
 					okResponse(5n), // recipient premise
+					okResponse(0n), // no standing grant
 					okResponse(0n), // the grant that was never stored
 				]),
 			),
@@ -158,6 +162,121 @@ describe("expiredAllowanceCheck", () => {
 
 	// The finding: a contract that stores the amount and drops the deadline
 	// leaves every approval it has ever granted permanent.
+	// A grant that was already there can stand in for the one this check
+	// creates. When it already equals the amount the check would approve,
+	// the check approves one more, so the read-back can tell a stored grant
+	// from an ignored one and a correct token still gets a verdict.
+	it("approves 2 over a standing 1 and still reaches a verdict", async () => {
+		const submit = vi
+			.spyOn(invoke, "submitWrite")
+			.mockResolvedValueOnce(APPLIED)
+			.mockResolvedValueOnce(spendRefused("HostError: Error(Contract, #4)"));
+		const result = await expiredAllowanceCheck.run(
+			ctxWithLedger(
+				sequencedServer([
+					okResponse(100n),
+					okResponse(5n),
+					okResponse(1n), // standing grant equal to the spend
+					okResponse(2n), // read-back: the new grant was stored
+					okResponse(100n),
+					okResponse(5n),
+					okResponse(2n),
+				]),
+			),
+		);
+		expect(result.status).toBe("PASS");
+		const approveArgs = submit.mock.calls[0]?.[1]?.args;
+		expect(approveArgs?.[2]).toEqual(nativeToScVal(2n, { type: "i128" }));
+		// The spend after the wait still moves one unit: approving 2 only
+		// makes the read-back distinguishable.
+		const spendArgs = submit.mock.calls[1]?.[1]?.args;
+		expect(spendArgs?.[3]).toEqual(nativeToScVal(1n, { type: "i128" }));
+		expect(result.evidence.before?.granted).toBe("2");
+	});
+
+	it.each([
+		["ignored", 1n],
+		["accumulated", 3n],
+		["capped below the request", 0n],
+	])(
+		"is UNVERIFIABLE when a token %s the approval of 2 over a standing 1",
+		async (_case, readBack) => {
+			stubSubmit(APPLIED);
+			const result = await expiredAllowanceCheck.run(
+				ctxWithLedger(
+					sequencedServer([
+						okResponse(100n),
+						okResponse(5n),
+						okResponse(1n),
+						okResponse(readBack),
+					]),
+				),
+			);
+			expect(result.status).toBe("UNVERIFIABLE");
+			expect(result.actual).toContain(`reports ${readBack}`);
+		},
+	);
+
+	it("is UNVERIFIABLE when the token refuses the approval of 2", async () => {
+		stubSubmit(rejected("HostError: Error(Contract, #8)"));
+		const result = await expiredAllowanceCheck.run(
+			ctxWithLedger(
+				sequencedServer([okResponse(100n), okResponse(5n), okResponse(1n)]),
+			),
+		);
+		expect(result.status).toBe("UNVERIFIABLE");
+		expect(result.actual).toContain(
+			"could not establish a short-lived allowance",
+		);
+	});
+
+	it("is UNVERIFIABLE when a larger standing grant is still in place after the approval", async () => {
+		stubSubmit(APPLIED);
+		const result = await expiredAllowanceCheck.run(
+			ctxWithLedger(
+				sequencedServer([
+					okResponse(100n),
+					okResponse(5n),
+					okResponse(5n),
+					okResponse(5n),
+				]),
+			),
+		);
+		expect(result.status).toBe("UNVERIFIABLE");
+		expect(result.actual).toContain("reports 5");
+	});
+
+	// A read can also come back with no answer (archived state) rather
+	// than throw. The result still points at the approval that landed.
+	it("keeps the setup approval's receipt when the read after it returns no answer", async () => {
+		stubSubmit(APPLIED);
+		const result = await expiredAllowanceCheck.run(
+			ctxWithLedger(
+				sequencedServer([
+					okResponse(100n),
+					okResponse(5n),
+					okResponse(0n),
+					restoreResponse(),
+				]),
+			),
+		);
+		expect(result.status).toBe("UNVERIFIABLE");
+		expect(result.evidence.txHash).toBe(APPLIED.txHash);
+		expect(result.evidence.ledger).toBe(APPLIED.ledger);
+	});
+
+	it("keeps the setup approval's receipt when the read-back fails", async () => {
+		stubSubmit(APPLIED);
+		const result = await expiredAllowanceCheck.run(
+			ctxWithLedger(
+				sequencedServer([okResponse(100n), okResponse(5n), okResponse(0n)]),
+			),
+		);
+		expect(result.status).toBe("UNVERIFIABLE");
+		expect(result.actual).toContain("setup approval applied");
+		expect(result.evidence.txHash).toBe(APPLIED.txHash);
+	});
+
 	it("FAILs when the spend succeeds against a lapsed grant", async () => {
 		vi.spyOn(invoke, "submitWrite")
 			.mockResolvedValueOnce(APPLIED)
@@ -197,6 +316,7 @@ describe("expiredAllowanceCheck", () => {
 				sequencedServer([
 					okResponse(100n), // holder premise
 					okResponse(5n), // recipient premise
+					okResponse(0n), // no standing grant
 					okResponse(1n), // grant confirmed after the approval
 					okResponse(0n), // holder after the wait: drained elsewhere
 					okResponse(1n),
@@ -217,6 +337,7 @@ describe("expiredAllowanceCheck", () => {
 				sequencedServer([
 					okResponse(100n), // holder premise
 					okResponse(5n), // recipient premise
+					okResponse(0n), // no standing grant
 					okResponse(1n), // grant confirmed after the approval
 					okResponse(100n), // holder after the wait: fine
 					contractRefusal(13, "trustline entry is missing for account G..."), // recipient after the wait
@@ -400,6 +521,7 @@ describe("expiredAllowanceCheck, simulated past the deadline", () => {
 		expect(reads.mock.calls.map(([, , call]) => call.minLedger)).toEqual([
 			undefined,
 			undefined,
+			undefined,
 			101,
 			200,
 			WRITE_LEDGER,
@@ -414,7 +536,7 @@ describe("expiredAllowanceCheck, simulated past the deadline", () => {
 				.spyOn(invoke, "submitWrite")
 				.mockResolvedValueOnce({ ...APPLIED, ledger: 101 })
 				.mockResolvedValueOnce(rejected("HostError: Error(Contract, #4)"));
-			const premises = PREMISE.slice(0, 3);
+			const premises = PREMISE.slice(0, 4);
 			const behindWait = { ...okResponse(100n), latestLedger: 107 };
 			const server = {
 				simulateTransaction: vi.fn(async () => premises.shift() ?? behindWait),
