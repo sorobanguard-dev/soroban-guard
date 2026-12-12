@@ -183,17 +183,21 @@ Tell the cases apart by where the job stops:
   integrity problem. Stop there, keep the GitHub release unpublished,
   and investigate before publishing anything.
 
-For the rerun case, confirm the published version from outside the
-workspace, then finish the GitHub release by hand:
+For the rerun case, check the published version from outside the
+workspace first. Its `dist.integrity` must equal the `sha512-` digest in
+the package job's summary from the run that published it, not from the
+rerun, which packed a different tarball. If the two differ, keep the
+GitHub release unpublished and investigate. If they match, finish the
+GitHub release by hand:
 
 ```sh
 npm view soroban-guard@X.Y.Z dist.integrity
 npx --yes soroban-guard@X.Y.Z --version
-gh release edit vX.Y.Z --draft=false
+gh release edit vX.Y.Z --draft=false --repo sorobanguard-dev/soroban-guard
 ```
 
 Use the edit command when a draft release already exists on the tag.
-Create the release with generated notes when none exists: `gh release
-create vX.Y.Z --verify-tag --generate-notes`. A further rerun reaches
+When none exists, create it with generated notes: `gh release create
+vX.Y.Z --verify-tag --generate-notes --repo sorobanguard-dev/soroban-guard`. A further rerun reaches
 the same integrity comparison and stops there again when the repacked
 tarball still differs, so finish the release by hand in this case.
