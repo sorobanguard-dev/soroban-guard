@@ -55,7 +55,9 @@ an observation or settled write. Some checks report additional fields. When
 a check confirmed a write with a second transaction, `confirmTxHash` and
 `confirmLedger` identify it and `confirmAfter` is the state it observed;
 `txHash`, `ledger`, `before` and `after` then describe the first
-transaction. A single run can span multiple ledgers.
+transaction. When a check settled a setup approval before its measured
+operation, `setupTxHash` and `setupLedger` identify that approval, and
+`txHash` and `ledger` keep describing the measured operation. A single run can span multiple ledgers.
 
 ## Check status and exit code
 

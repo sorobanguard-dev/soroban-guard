@@ -261,8 +261,8 @@ describe("expiredAllowanceCheck", () => {
 			),
 		);
 		expect(result.status).toBe("UNVERIFIABLE");
-		expect(result.evidence.txHash).toBe(APPLIED.txHash);
-		expect(result.evidence.ledger).toBe(APPLIED.ledger);
+		expect(result.evidence.setupTxHash).toBe(APPLIED.txHash);
+		expect(result.evidence.setupLedger).toBe(APPLIED.ledger);
 	});
 
 	it("keeps the setup approval's receipt when the read-back fails", async () => {
@@ -274,7 +274,31 @@ describe("expiredAllowanceCheck", () => {
 		);
 		expect(result.status).toBe("UNVERIFIABLE");
 		expect(result.actual).toContain("setup approval applied");
-		expect(result.evidence.txHash).toBe(APPLIED.txHash);
+		expect(result.evidence.setupTxHash).toBe(APPLIED.txHash);
+	});
+
+	it("keeps the setup approval's receipt when the wait for expiry throws", async () => {
+		stubSubmit(APPLIED);
+		const ctx = writeCtx(
+			sequencedServer([
+				okResponse(100n),
+				okResponse(5n),
+				okResponse(0n),
+				okResponse(1n),
+			]),
+		);
+		let calls = 0;
+		const server = Object.assign(ctx.server, {
+			getLatestLedger: async () => {
+				calls += 1;
+				if (calls > 1) throw new Error("rpc down");
+				return { sequence: 100 };
+			},
+		});
+		const result = await expiredAllowanceCheck.run({ ...ctx, server });
+		expect(result.status).toBe("SKIPPED");
+		expect(result.evidence.error).toContain("rpc down");
+		expect(result.evidence.setupTxHash).toBe(APPLIED.txHash);
 	});
 
 	it("FAILs when the spend succeeds against a lapsed grant", async () => {

@@ -181,6 +181,12 @@ function evidenceLines(result: CheckResult): readonly string[] {
 	if (evidence.ledger !== undefined) {
 		parts.push(`ledger: ${evidence.ledger}`);
 	}
+	if (evidence.setupTxHash !== undefined && evidence.setupTxHash !== "") {
+		parts.push(`setup tx: ${code(evidence.setupTxHash)}`);
+	}
+	if (evidence.setupLedger !== undefined) {
+		parts.push(`setup ledger: ${evidence.setupLedger}`);
+	}
 	if (evidence.confirmTxHash !== undefined && evidence.confirmTxHash !== "") {
 		parts.push(`confirm tx: ${code(evidence.confirmTxHash)}`);
 	}

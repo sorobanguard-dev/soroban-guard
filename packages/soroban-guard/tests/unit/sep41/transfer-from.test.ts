@@ -14,6 +14,7 @@ import {
 	settledFailure,
 	signerFor,
 	stubSubmit,
+	withFields,
 	writeCtx,
 } from "../fixtures.ts";
 
@@ -47,11 +48,37 @@ describe("transferFromCheck", () => {
 		);
 		expect(result.status).toBe("UNVERIFIABLE");
 		expect(result.actual).toContain("setup approval applied");
-		expect(result.evidence.txHash).toBe(APPLIED.txHash);
+		expect(result.evidence.setupTxHash).toBe(APPLIED.txHash);
 	});
 
 	// A read can also come back with no answer (archived state) rather
 	// than throw. The result still points at the approval that landed.
+	// Anything that throws after the setup approval, such as preparing the
+	// spend, still leaves the approval on record. The result stays SKIPPED,
+	// as the runner would report it.
+	it("keeps the setup approval's receipt when sending the spend throws", async () => {
+		vi.spyOn(invoke, "submitWrite")
+			.mockResolvedValueOnce(APPLIED)
+			.mockRejectedValueOnce(new Error("rpc down"));
+		const result = await transferFromCheck.run(
+			writeCtx(
+				sequencedServer([
+					okResponse(100n),
+					okResponse(0n),
+					okResponse(0n),
+					okResponse(100n),
+					okResponse(1n),
+					okResponse(1n),
+					okResponse(0n),
+				]),
+			),
+		);
+		expect(result.status).toBe("SKIPPED");
+		expect(result.evidence.error).toContain("rpc down");
+		expect(result.evidence.setupTxHash).toBe(APPLIED.txHash);
+		expect(result.evidence.setupLedger).toBe(APPLIED.ledger);
+	});
+
 	it("keeps the setup approval's receipt when the read after it returns no answer", async () => {
 		stubSubmit(APPLIED);
 		const result = await transferFromCheck.run(
@@ -65,8 +92,8 @@ describe("transferFromCheck", () => {
 			),
 		);
 		expect(result.status).toBe("UNVERIFIABLE");
-		expect(result.evidence.txHash).toBe(APPLIED.txHash);
-		expect(result.evidence.ledger).toBe(APPLIED.ledger);
+		expect(result.evidence.setupTxHash).toBe(APPLIED.txHash);
+		expect(result.evidence.setupLedger).toBe(APPLIED.ledger);
 	});
 
 	it("keeps the setup approval's receipt when the read after it fails", async () => {
@@ -78,8 +105,8 @@ describe("transferFromCheck", () => {
 		);
 		expect(result.status).toBe("UNVERIFIABLE");
 		expect(result.actual).toContain("setup approval applied");
-		expect(result.evidence.txHash).toBe(APPLIED.txHash);
-		expect(result.evidence.ledger).toBe(APPLIED.ledger);
+		expect(result.evidence.setupTxHash).toBe(APPLIED.txHash);
+		expect(result.evidence.setupLedger).toBe(APPLIED.ledger);
 	});
 
 	// Reads: owner, spender, seed-allowance, holder re-read after the setup
@@ -222,6 +249,26 @@ describe("transferFromCheck", () => {
 	// never watched it land and cannot see its expiry — allowance() returns
 	// the amount alone. A refusal there may be an expired grant, so it is
 	// not evidence against the contract.
+	it("records the ledger of a refusal against a standing allowance", async () => {
+		stubSubmit(
+			withFields(rejected("HostError: Error(Contract, #4)"), {
+				simulationLedger: 4321,
+			}),
+		);
+		const result = await transferFromCheck.run(
+			writeCtx(
+				sequencedServer([
+					okResponse(100n),
+					okResponse(5n),
+					okResponse(50n),
+					okResponse(50n),
+				]),
+			),
+		);
+		expect(result.status).toBe("UNVERIFIABLE");
+		expect(result.evidence.ledger).toBe(4321);
+	});
+
 	it("is UNVERIFIABLE when a standing allowance is refused", async () => {
 		const submit = stubSubmit(rejected("HostError: Error(Contract, #4)"));
 		const result = await transferFromCheck.run(

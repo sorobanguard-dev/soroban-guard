@@ -227,28 +227,23 @@ export interface SetupReceipt {
 }
 
 /**
- * A result reached after a setup approval landed, pointing at that
- * approval when the result has no transaction or ledger of its own. A
- * failure after the setup, whether thrown or returned, then still names a
- * transaction this check settled.
+ * A result reached after a setup approval landed, with that approval's
+ * receipt in `setupTxHash` and `setupLedger`. The result's own `txHash`
+ * and `ledger` keep describing the measured operation.
  */
 export function withSetupReceipt(
 	result: CheckResult,
 	receipt: SetupReceipt | undefined,
 ): CheckResult {
-	if (
-		receipt === undefined ||
-		result.evidence.txHash !== undefined ||
-		result.evidence.ledger !== undefined
-	) {
+	if (receipt === undefined || result.evidence.setupTxHash !== undefined) {
 		return result;
 	}
 	return {
 		...result,
 		evidence: {
 			...result.evidence,
-			txHash: receipt.txHash,
-			ledger: receipt.ledger,
+			setupTxHash: receipt.txHash,
+			setupLedger: receipt.ledger,
 		},
 	};
 }

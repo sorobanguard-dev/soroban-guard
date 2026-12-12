@@ -122,6 +122,12 @@ export interface Evidence {
 	 * these describe the confirmation, and `confirmAfter` is the state it
 	 * observed.
 	 */
+	/**
+	 * The setup approval a check settled before its measured operation, kept
+	 * apart from `txHash` and `ledger`, which describe that operation.
+	 */
+	readonly setupTxHash?: string;
+	readonly setupLedger?: number;
 	readonly confirmTxHash?: string;
 	readonly confirmLedger?: number;
 	readonly confirmAfter?: Readonly<Record<string, string>>;
