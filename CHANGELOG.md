@@ -33,13 +33,12 @@ log, not here.
   seconds if the extension does not answer, and reports the wallet as
   missing instead of hanging.
 - The homepage's recorded run no longer links its rows to transactions from
-  a different contract's run; its rows show no transaction link rather than
-  another contract's.
+  a different contract's run. Its rows have no transaction links.
 - A browser run that proceeds with reads only, because the wallet holds
   none of the token, signs nothing and sets up no second account: the
   write checks report that they need a signing key instead.
 - In the browser checker, a transaction lookup that finds a write did not
-  go through is now shown as an error, not as a ready state.
+  go through is now shown as an error.
 - Browser explanations also recognise network refusals named in camelCase,
   such as `txInsufficientFee`, alongside the snake_case codes in wallet
   error dumps.

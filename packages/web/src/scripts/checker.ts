@@ -1126,7 +1126,7 @@ form.addEventListener("submit", async (event) => {
 			report.hidden = true;
 			progress.textContent = "";
 			setWalletState(
-				"This wallet holds none of this token, so the eleven checks that write cannot run. For a full run, press “Use the demo token” above — its faucet gives any wallet what a run needs. Or press Run again to run the reads only: nothing will be signed, no second account will be set up, and the write checks will report the missing signing key.",
+				"This wallet holds none of this token, so the eleven checks that write cannot run. For a full run, press “Use the demo token” above. Its faucet gives any wallet what a run needs. Or press Run again to run the reads only: nothing will be signed, no second account will be set up, and the write checks will report the missing signing key.",
 				"error",
 			);
 			return;
@@ -1136,7 +1136,7 @@ form.addEventListener("submit", async (event) => {
 		const readsOnly = held === 0n;
 		if (readsOnly) {
 			progress.textContent =
-				"Running the reads only — nothing will be signed, and this wallet holds none of this token.";
+				"Running the reads only. Nothing will be signed, because this wallet holds none of this token.";
 		}
 
 		// An address that names nothing is a usage error, not a verdict, and

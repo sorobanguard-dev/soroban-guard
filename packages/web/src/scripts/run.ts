@@ -893,9 +893,8 @@ export async function runChecks(
 
 	// A reads-only run sets up no second account either: funding one (or
 	// trustlining it) would write, and its keypair would sign. The spender
-	// is a keyless generated address instead — the shape a failed setup
-	// leaves — or the counterparty the visitor named, which reads can
-	// still describe.
+	// is a generated address with no key, as after a failed setup, or the
+	// counterparty the visitor named, which reads can still describe.
 	const namedSpender = request.spenderAddress?.trim();
 	const spender =
 		request.ownerSigner === null

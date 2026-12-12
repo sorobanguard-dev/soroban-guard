@@ -67,9 +67,8 @@ const REWRITES: readonly (readonly [RegExp, string])[] = [
  *
  * When the network rejects a signed transaction, the reason arrives in
  * one of two shapes: the SDK error's JSON dump carries it in its `result`
- * field as `tx_insufficient_balance` — a wallet sitting on exactly its
- * reserve, which is what a visitor first hit here — and a declined send
- * names it in camelCase, as `ERROR: txInsufficientFee`. Both are read
+ * field as `tx_insufficient_balance` (for example a wallet holding exactly
+ * its reserve), and a declined send names it in camelCase, as `ERROR: txInsufficientFee`. Both are read
  * below and matched against the snake_case keys. The full error is kept
  * in the row's drawer; this is the sentence on the row.
  */
