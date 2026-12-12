@@ -5,16 +5,73 @@ import { REQUIRED_IDS } from "../src/scripts/checker-ids.ts";
 /**
  * The built `/run` page, as a browser receives it.
  *
- * `page.test.ts` drives `checker.ts` against stand-in elements, which cannot
- * prove the Astro component renders the ids and attributes the script looks
- * up. This reads the real build output, so it runs only when
- * `SOROBAN_GUARD_BUILT=1` is set — the CI step immediately after
- * `astro build` sets it. Without the flag the ordinary test run skips this
- * file, so a stale local `dist/` can neither pass nor fail it.
+ * `page.test.ts` drives `checker.ts` against stand-in elements. Those
+ * stand-ins cannot prove the Astro component renders the ids and
+ * attributes the script looks up. This test reads the real build output.
+ * It runs only when `SOROBAN_GUARD_BUILT=1` is set. The CI step right
+ * after `astro build` sets that flag. Without the flag the ordinary test
+ * run skips the built page checks. A stale local `dist/` then has no
+ * effect on the result. With the flag set and no build output present,
+ * the file fails instead of skipping.
  */
 const built = new URL("../dist/run.html", import.meta.url);
 const html = existsSync(built) ? readFileSync(built, "utf8") : undefined;
 const runBuilt = process.env.SOROBAN_GUARD_BUILT === "1";
+if (runBuilt && html === undefined) {
+	throw new Error(
+		"SOROBAN_GUARD_BUILT is set but packages/web/dist/run.html does not exist. Run pnpm --filter @soroban-guard/web build first.",
+	);
+}
+
+describe("attribute matching", () => {
+	it("matches whole attribute names only", () => {
+		const tag = `<button aria-hidden="true" aria-disabled="true">`;
+		expect(hasAttribute(tag, "hidden")).toBe(false);
+		expect(hasAttribute(tag, "disabled")).toBe(false);
+		expect(hasAttribute(tag, 'aria-hidden="true"')).toBe(true);
+		expect(hasAttribute(tag, 'aria-disabled="true"')).toBe(true);
+		expect(hasAttribute(`<button hidden disabled>`, "hidden")).toBe(true);
+		expect(hasAttribute(`<button hidden disabled>`, "disabled")).toBe(true);
+	});
+});
+
+/**
+ * The attributes of an opening tag, by whole name. A valueless attribute
+ * maps to `undefined`. Names come from the tag text itself, so
+ * `aria-hidden` never counts as `hidden`.
+ */
+function parseAttributes(tag: string): Map<string, string | undefined> {
+	const inner = tag.replace(/^<[a-zA-Z][a-zA-Z0-9-]*/, "").replace(/\/?>$/, "");
+	const attributes = new Map<string, string | undefined>();
+	for (const match of inner.matchAll(
+		/([^\s=/>]+)(?:\s*=\s*("[^"]*"|'[^']*'|[^\s>]+))?/g,
+	)) {
+		const name = match[1] ?? "";
+		const raw = match[2];
+		attributes.set(
+			name,
+			raw === undefined
+				? undefined
+				: raw.replace(/^"(.*)"$/, "$1").replace(/^'(.*)'$/, "$1"),
+		);
+	}
+	return attributes;
+}
+
+/** Whether a tag carries an attribute, given as a name or as `name="value"`. */
+function hasAttribute(tag: string, attribute: string): boolean {
+	const attributes = parseAttributes(tag);
+	const eq = attribute.indexOf("=");
+	if (eq === -1) {
+		return attributes.has(attribute);
+	}
+	const name = attribute.slice(0, eq);
+	const value = attribute
+		.slice(eq + 1)
+		.replace(/^"(.*)"$/, "$1")
+		.replace(/^'(.*)'$/, "$1");
+	return attributes.get(name) === value;
+}
 
 /** The opening tag carrying `id`, whatever order its attributes are in. */
 function openingTag(page: string, tag: string, id: string): string {
@@ -23,7 +80,7 @@ function openingTag(page: string, tag: string, id: string): string {
 	return match?.[0] ?? "";
 }
 
-describe.skipIf(!runBuilt || html === undefined)("the built /run page", () => {
+describe.skipIf(!runBuilt)("the built /run page", () => {
 	it("renders every required id exactly once", () => {
 		for (const id of Object.values(REQUIRED_IDS)) {
 			const count = (html ?? "").match(new RegExp(`id="${id}"`, "g"))?.length;
@@ -49,6 +106,7 @@ describe.skipIf(!runBuilt || html === undefined)("the built /run page", () => {
 				'type="text"',
 				'aria-describedby="contract-hint"',
 			],
+			["p", REQUIRED_IDS.contractError],
 			[
 				"input",
 				REQUIRED_IDS.spender,
@@ -56,6 +114,7 @@ describe.skipIf(!runBuilt || html === undefined)("the built /run page", () => {
 				'type="text"',
 				'aria-describedby="spender-hint"',
 			],
+			["p", REQUIRED_IDS.spenderError],
 			["button", REQUIRED_IDS.connect, 'type="button"'],
 			["button", REQUIRED_IDS.runButton, 'type="submit"', "disabled"],
 			["button", REQUIRED_IDS.faucet, 'type="button"', "hidden"],
@@ -80,7 +139,9 @@ describe.skipIf(!runBuilt || html === undefined)("the built /run page", () => {
 		for (const [tag, id, ...attributes] of expected) {
 			const opening = openingTag(page, tag, id);
 			for (const attribute of attributes) {
-				expect(opening, `${id} ${attribute}`).toContain(attribute);
+				expect(hasAttribute(opening, attribute), `${id} ${attribute}`).toBe(
+					true,
+				);
 			}
 		}
 	});
