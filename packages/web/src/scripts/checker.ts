@@ -549,36 +549,48 @@ async function showSettlement(
 
 const CONTRACT_HINT = "contract-hint";
 const SPENDER_HINT = "spender-hint";
+const CONTRACT_ERROR = REQUIRED_IDS.contractError;
+const SPENDER_ERROR = REQUIRED_IDS.spenderError;
 
 /**
- * Tie a field's invalid state to the error text in `#wallet-state`, so a
- * focused field announces why it is invalid; a valid field points back at
- * its own hint.
+ * Give a field its own error element with the reason it is invalid, and
+ * point the field at that element. Each field holds its own text, so a
+ * later status message cannot overwrite it. A valid field points back at
+ * its hint and its error element is cleared.
  */
-function markInvalid(input: HTMLInputElement, hint: string): void {
+function markInvalid(
+	input: HTMLInputElement,
+	errorId: string,
+	message: string,
+): void {
 	input.setAttribute("aria-invalid", "true");
-	input.setAttribute("aria-describedby", `${hint} ${REQUIRED_IDS.walletState}`);
+	input.setAttribute("aria-describedby", errorId);
+	el<HTMLElement>(errorId).textContent = pageText(message);
 }
 
-function markValid(input: HTMLInputElement, hint: string): void {
+function markValid(
+	input: HTMLInputElement,
+	hint: string,
+	errorId: string,
+): void {
 	input.removeAttribute("aria-invalid");
 	input.setAttribute("aria-describedby", hint);
+	el<HTMLElement>(errorId).textContent = "";
 }
 
 // Typing an address is half the precondition, so the button tracks it.
 contractInput.addEventListener("input", () => {
-	markValid(contractInput, CONTRACT_HINT);
+	markValid(contractInput, CONTRACT_HINT, CONTRACT_ERROR);
 	refreshRunButton();
 	refreshFaucet();
 	// The likeliest wrong paste for a classic asset: its issuer's G-address
 	// sits right beside it everywhere the asset is listed, and it is the
 	// same length. A greyed-out button said nothing about why.
 	if (looksLikeAccountId(contractInput.value)) {
-		markInvalid(contractInput, CONTRACT_HINT);
-		setWalletState(
-			"That is an account address (it starts with G), not a token contract. A token's contract ID starts with C — for a classic asset like USDC, use its Stellar Asset Contract ID, not the issuer's address.",
-			"error",
-		);
+		const message =
+			"That is an account address (it starts with G), not a token contract. A token's contract ID starts with C — for a classic asset like USDC, use its Stellar Asset Contract ID, not the issuer's address.";
+		markInvalid(contractInput, CONTRACT_ERROR, message);
+		setWalletState(message, "error");
 	}
 });
 
@@ -997,25 +1009,23 @@ form.addEventListener("submit", async (event) => {
 
 	const contractId = contractInput.value.trim();
 	if (!looksLikeContractId(contractId)) {
-		markInvalid(contractInput, CONTRACT_HINT);
-		setWalletState(
-			"That does not look like a contract id — 56 characters beginning with C.",
-			"error",
-		);
+		const message =
+			"That does not look like a contract id — 56 characters beginning with C.";
+		markInvalid(contractInput, CONTRACT_ERROR, message);
+		setWalletState(message, "error");
 		return;
 	}
-	markValid(contractInput, CONTRACT_HINT);
+	markValid(contractInput, CONTRACT_HINT, CONTRACT_ERROR);
 
 	const spenderRaw = spenderInput.value.trim();
 	if (spenderRaw !== "" && !looksLikeAccountId(spenderRaw)) {
-		markInvalid(spenderInput, SPENDER_HINT);
-		setWalletState(
-			"The counterparty must be an account address — 56 characters beginning with G — or empty.",
-			"error",
-		);
+		const message =
+			"The counterparty must be an account address — 56 characters beginning with G — or empty.";
+		markInvalid(spenderInput, SPENDER_ERROR, message);
+		setWalletState(message, "error");
 		return;
 	}
-	markValid(spenderInput, SPENDER_HINT);
+	markValid(spenderInput, SPENDER_HINT, SPENDER_ERROR);
 
 	// Starting the suite discards the temporary key and its recovery action.
 	const owing = owed.pending();
@@ -1260,6 +1270,8 @@ async function copy(text: string, button: HTMLButtonElement): Promise<void> {
 		if (copyFallback === undefined) {
 			copyFallback = document.createElement("textarea");
 			copyFallback.setAttribute("readonly", "");
+			copyFallback.setAttribute("aria-label", "Report text for manual copying");
+			copyFallback.setAttribute("aria-describedby", REQUIRED_IDS.walletState);
 			copyFallback.style.position = "fixed";
 			copyFallback.style.bottom = "1rem";
 			copyFallback.style.left = "1rem";

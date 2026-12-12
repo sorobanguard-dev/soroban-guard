@@ -300,19 +300,21 @@ it("shows the confirming approval's transaction, ledger and state", async () => 
 });
 
 describe("an invalid field", () => {
-	it("points at the error text and restores its hint when valid", async () => {
+	it("points at its own error element and restores its hint when valid", async () => {
 		const contract = element("contract");
 		contract.value = WALLET;
 		await contract.fire("input");
 		expect(contract.attributes.get("aria-invalid")).toBe("true");
-		expect(contract.attributes.get("aria-describedby")).toContain(
-			"wallet-state",
+		expect(contract.attributes.get("aria-describedby")).toBe("contract-error");
+		expect(element("contract-error").textContent).toContain(
+			"account address (it starts with G)",
 		);
 
 		contract.value = DEMO_CONTRACT;
 		await contract.fire("input");
 		expect(contract.attributes.has("aria-invalid")).toBe(false);
 		expect(contract.attributes.get("aria-describedby")).toBe("contract-hint");
+		expect(element("contract-error").textContent).toBe("");
 	});
 
 	it("does the same for the counterparty on submit", async () => {
@@ -320,8 +322,9 @@ describe("an invalid field", () => {
 		spender.value = "not-an-address";
 		await submit();
 		expect(spender.attributes.get("aria-invalid")).toBe("true");
-		expect(spender.attributes.get("aria-describedby")).toContain(
-			"wallet-state",
+		expect(spender.attributes.get("aria-describedby")).toBe("spender-error");
+		expect(element("spender-error").textContent).toContain(
+			"counterparty must be an account address",
 		);
 
 		spender.value = "";
@@ -329,6 +332,46 @@ describe("an invalid field", () => {
 		await submit();
 		expect(spender.attributes.has("aria-invalid")).toBe(false);
 		expect(spender.attributes.get("aria-describedby")).toBe("spender-hint");
+		expect(element("spender-error").textContent).toBe("");
+	});
+
+	it("keeps the field error when a later status message arrives", async () => {
+		vi.mocked(run.runChecks).mockResolvedValue({
+			results: [
+				{
+					id: "sep41-transfer",
+					clause: "SEP-41 §transfer",
+					layer: "behavior" as const,
+					requirement: "required" as const,
+					status: "PASS" as const,
+					expected: "one unit moves",
+					actual: "holder -1, recipient +1",
+					evidence: {},
+					durationMs: 1,
+				},
+			],
+			exitCode: 0,
+		});
+		await submit();
+
+		const spender = element("spender");
+		spender.value = "not-an-address";
+		await submit();
+		const errorText = element("spender-error").textContent;
+		expect(errorText).toContain("counterparty must be an account address");
+
+		vi.stubGlobal("navigator", {
+			clipboard: { writeText: vi.fn().mockResolvedValue(undefined) },
+		});
+		await element("copy-md").fire("click");
+		await vi.waitFor(() =>
+			expect(element("wallet-state").textContent).toContain(
+				"Copied the report to the clipboard",
+			),
+		);
+
+		expect(element("spender-error").textContent).toBe(errorText);
+		expect(spender.attributes.get("aria-describedby")).toBe("spender-error");
 	});
 });
 
@@ -445,6 +488,13 @@ describe("the copy buttons", () => {
 		);
 		expect(fields).toHaveLength(1);
 		expect(new Set(fields).size).toBe(1);
+		expect(fields[0]?.attributes.get("aria-label")).toBe(
+			"Report text for manual copying",
+		);
+		expect(fields[0]?.attributes.get("aria-describedby")).toBe("wallet-state");
+		expect(element("wallet-state").textContent).toContain(
+			"press your browser's copy shortcut",
+		);
 	});
 
 	/** The fallback fields a blocked copy has left on the page. */
