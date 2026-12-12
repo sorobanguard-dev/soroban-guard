@@ -557,8 +557,8 @@ async function assess(): Promise<CheckResult[]> {
 			);
 			if (parties.spender.signer !== undefined) {
 				progress?.stage("checking spender account funding");
-				// The spender signs four checks; failing to fund it costs those
-				// four, not the run. They report what they need when they run.
+				// The spender signs four checks. If it cannot be funded, those
+				// four report it and the rest of the run goes on.
 				try {
 					noteSettled(
 						soundness,

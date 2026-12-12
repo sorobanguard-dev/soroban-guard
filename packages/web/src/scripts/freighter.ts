@@ -187,7 +187,7 @@ export async function walletNetwork(): Promise<{
  */
 function requireSigner(signerAddress: unknown, address: string): void {
 	// A signature that does not name its signer cannot be checked, so it is
-	// refused rather than trusted.
+	// refused.
 	if (typeof signerAddress !== "string" || signerAddress === "") {
 		throw new WalletError(
 			"Varial did not say which account signed, so the run cannot confirm it is still the connected one. Update Varial, reconnect and run again.",
