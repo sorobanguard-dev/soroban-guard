@@ -34,6 +34,8 @@ log, not here.
   after values too, where a check can quote an error.
 - A spender account that cannot be funded no longer stops the run. The
   CLI warns, and only the checks the spender signs report it.
+- The terminal report keeps a transaction hash on one line when it does
+  not fit beside the row, so it can be copied whole at 80 columns.
 
 ## [0.5.3] — 2026-12-11
 

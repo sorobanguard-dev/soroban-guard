@@ -858,6 +858,29 @@ describe("terminal evidence", () => {
 		expect(compact([skipped], [])).toContain(`tx: ${txHash}`);
 	});
 
+	// At 80 columns the evidence indent leaves less room than a 64-character
+	// hash needs. Cutting it in two would make the reader rebuild it before
+	// looking it up, so it moves to its own line, whole.
+	it("keeps every transaction hash on one line at 80 columns", () => {
+		const setupTxHash = "ef".repeat(32);
+		const confirmTxHash = "cd".repeat(32);
+		const row = result("SKIPPED", {
+			actual: "the setup approval applied, but the check could not finish",
+			evidence: { txHash, setupTxHash, setupLedger: 9, confirmTxHash },
+		});
+		const lines = renderPretty({
+			...common([row]),
+			color: false,
+			width: 80,
+		}).split("\n");
+		for (const hash of [txHash, setupTxHash, confirmTxHash]) {
+			const line = lines.find((candidate) => candidate.includes(hash));
+			expect(line, hash).toBeDefined();
+			expect(displayWidth(line ?? ""), hash).toBeLessThanOrEqual(80);
+		}
+		expect(lines.some((line) => line.trim() === "setup tx:")).toBe(true);
+	});
+
 	it("keeps a PASS row's evidence out of both reports", () => {
 		const passed = result("PASS", { evidence: { txHash, ledger: 7 } });
 		expect(renderReport(common([passed]))).not.toContain("tx:");
