@@ -294,12 +294,19 @@ describe("approveCheck", () => {
 	});
 
 	it("is UNVERIFIABLE when the approval is refused by trustline policy", async () => {
-		stubSubmit(rejected("trustline entry is missing for account G..."));
+		stubSubmit({
+			kind: "rejected",
+			diagnostics: "trustline entry is missing for account G...",
+			reason: "trustline entry is missing for account G...",
+			settled: false,
+			simulationLedger: 321,
+		});
 		const result = await approveCheck.run(
 			writeCtx(sequencedServer([okResponse(0n)])),
 		);
 		expect(result.status).toBe("UNVERIFIABLE");
 		expect(result.actual).toContain("trustline policy");
+		expect(result.evidence.ledger).toBe(321);
 	});
 
 	it("reports NOT_IMPLEMENTED when the spec declares no approve", async () => {

@@ -20,6 +20,7 @@ import {
 	isDeclared,
 	isFeeAssetContract,
 	notImplemented,
+	refusalEvidence,
 	verdictHelpers,
 } from "./shared.ts";
 
@@ -177,10 +178,7 @@ function buildNoOpCheck(variant: NoOpVariant) {
 								? {}
 								: { recipient: `${recipientBefore}` }),
 						},
-						error: reading.diagnostics,
-						...(reading.simulationLedger === undefined
-							? {}
-							: { ledger: reading.simulationLedger }),
+						...refusalEvidence(reading.diagnostics, reading.simulationLedger),
 					},
 					durationMs: elapsed(),
 				};

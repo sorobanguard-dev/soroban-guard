@@ -182,13 +182,20 @@ describe("zeroAmountTransferCheck", () => {
 	// Refusing is equally conformant. The message has to say so, or a reader
 	// will take the PASS as evidence of a rule the spec never stated.
 	it("PASSes when a zero transfer is refused, and says refusing is allowed", async () => {
-		stubSubmit(rejected("HostError: Error(Contract, #4)"));
+		stubSubmit({
+			kind: "rejected",
+			diagnostics: "HostError: Error(Contract, #4)",
+			reason: "HostError: Error(Contract, #4)",
+			settled: false,
+			simulationLedger: 326,
+		});
 		const result = await zeroAmountTransferCheck.run(
 			writeCtx(sequencedServer([okResponse(100n), okResponse(7n)])),
 		);
 		expect(result.status).toBe("PASS");
 		expect(result.actual).toContain("refused");
 		expect(result.actual).toContain("permits refusing");
+		expect(result.evidence.ledger).toBe(326);
 		// Both premises, same as the accepted path: the recipient was read to
 		// prove it is not the issuer, so this PASS shows what it was checked
 		// against rather than half of it.

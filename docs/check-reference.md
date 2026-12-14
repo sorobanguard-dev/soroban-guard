@@ -299,7 +299,7 @@ standing. It goes on only when the read-back equals that amount, and
 reports UNVERIFIABLE when it does not. A token that adds to a standing 0,
 or caps at or above the requested amount, reads back the same as a
 correct one, so the check cannot tell those apart. It also assumes nothing
-else spends from the allowance while it runs.
+else changes the allowance between the standing read and the spend.
 
 Every read after the wait, and the spend's simulation, comes from the
 ledger the wait observed or a later one. A refusal counts only when one

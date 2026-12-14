@@ -166,7 +166,7 @@ export const transferCheck = {
 				return unverifiable(
 					"the transfer was refused by the asset's own trustline policy, not by a defect in the contract",
 					elapsed(),
-					submitted.diagnostics,
+					refusalEvidence(submitted.diagnostics, submitted.simulationLedger),
 				);
 			}
 			return {

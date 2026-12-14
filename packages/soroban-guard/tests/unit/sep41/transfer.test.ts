@@ -246,7 +246,13 @@ describe("transferCheck", () => {
 	])(
 		"is UNVERIFIABLE when a refusal is the asset's policy: %s",
 		async (diagnostics) => {
-			stubSubmit(rejected(diagnostics));
+			stubSubmit({
+				kind: "rejected",
+				diagnostics,
+				reason: diagnostics,
+				settled: false,
+				simulationLedger: 323,
+			});
 			const result = await transferCheck.run(
 				ctxWith(sequencedServer([okResponse(100n), okResponse(5n)])),
 			);
@@ -255,6 +261,7 @@ describe("transferCheck", () => {
 			// The raw diagnostic is still evidence, so a reader can check
 			// the classification rather than trusting it.
 			expect(result.evidence.error).toBe(diagnostics);
+			expect(result.evidence.ledger).toBe(323);
 		},
 	);
 

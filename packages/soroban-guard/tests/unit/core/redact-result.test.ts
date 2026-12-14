@@ -37,6 +37,28 @@ describe("redactCheckResult", () => {
 		expect(out.evidence.before?.holder).toBe("5");
 	});
 
+	it("redacts event topics and data, and map keys", () => {
+		const withEvent = {
+			...result,
+			evidence: {
+				before: { "key SECRET": "5" },
+				events: [
+					{
+						topics: ["topic SECRET", { nested: "value SECRET" }],
+						data: { "field SECRET": ["array SECRET", 3] },
+					},
+				],
+			},
+		} as unknown as CheckResult;
+		const out = redactCheckResult(withEvent, redact);
+		expect(JSON.stringify(out)).not.toContain("SECRET");
+		expect(out.evidence.before).toEqual({ "key <redacted>": "5" });
+		expect(out.evidence.events?.[0]?.topics[0]).toBe("topic <redacted>");
+		expect(out.evidence.events?.[0]?.data).toEqual({
+			"field <redacted>": ["array <redacted>", 3],
+		});
+	});
+
 	it("leaves a result without those fields as it was", () => {
 		const bare = { ...result, evidence: {} } as CheckResult;
 		expect(redactCheckResult(bare, redact).evidence).toEqual({});

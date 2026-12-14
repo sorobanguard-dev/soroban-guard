@@ -20,8 +20,8 @@ log, not here.
 - `transfer_from-expired` reads the standing allowance before its setup
   approval and approves an amount it can tell apart from it. A token that
   ignores the approval now gets UNVERIFIABLE where it used to get a false
-  FAIL, as long as nothing else spends from the allowance during the
-  check. A correct token still gets a verdict.
+  FAIL, as long as nothing else changes the allowance between the
+  standing read and the spend. A correct token still gets a verdict.
 - `transfer_from`, `burn_from` and `transfer_from-expired` record their
   setup approval in new `setupTxHash` and `setupLedger` evidence fields,
   whatever happens after it. Text and Markdown reports show them as
