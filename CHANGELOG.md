@@ -23,9 +23,6 @@ log, not here.
 - In the browser checker, a field with an error now references the error
   message for assistive technology, and references its hint again once it
   is valid.
-- The browser checker's faucet button says when it cannot claim test
-  tokens because no wallet is connected or another action is in progress,
-  instead of appearing to do nothing.
 - The browser checker's copy buttons announce whether the report was
   copied; when the clipboard is blocked, the report text is left selected
   so it can still be copied.
@@ -45,6 +42,10 @@ log, not here.
 - The browser checker's before-you-run warning says that the approve check
   and the expired-allowance setup overwrite any standing allowance between
   the wallet and a named counterparty.
+- A hint for a check that needs a second signing account says a reads-only
+  run cannot supply one and points at the CLI keys.
+- After a run with a token balance, the next run holding none asks for the
+  reads-only confirmation again.
 
 ## [0.5.3] — 2026-12-11
 

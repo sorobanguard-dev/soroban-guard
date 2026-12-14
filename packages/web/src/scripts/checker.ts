@@ -616,12 +616,7 @@ faucetButton.addEventListener("click", async () => {
 	const open = waitingOn?.kind === "claim" ? waitingOn : undefined;
 	const blocked = open === undefined ? blockedBy() : busy();
 	const holder = open?.holder ?? connected;
-	if (holder === null) {
-		setWalletState("Connect Varial before claiming test tokens.", "error");
-		return;
-	}
-	if (blocked !== undefined) {
-		setWalletState(blocked, "error");
+	if (blocked !== undefined || holder === null) {
 		return;
 	}
 	claiming = true;
@@ -1144,6 +1139,11 @@ form.addEventListener("submit", async (event) => {
 		// Held none of the token and confirmed above: the reads run with no
 		// holder signer and no second account set up, so nothing is signed.
 		const readsOnly = held === 0n;
+		if (held !== undefined && held > 0n) {
+			// A run with a balance is a full run; the next empty one asks
+			// for the reads-only confirmation again.
+			readsOnlyConfirmed = "";
+		}
 		if (readsOnly) {
 			progress.textContent =
 				"Running the reads only. Nothing will be signed, because this wallet holds none of this token.";

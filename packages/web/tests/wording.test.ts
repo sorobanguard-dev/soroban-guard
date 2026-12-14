@@ -48,7 +48,7 @@ describe("forBrowser", () => {
 				"expired-allowance needs both keys: OWNER_SECRET to grant the allowance and SPENDER_SECRET to attempt the spend",
 			),
 		).toBe(
-			"expired-allowance needs a second account that signs as the spender — leave the counterparty field empty and the page supplies one, or use the CLI with both keys",
+			"expired-allowance needs a second signing account for the spender. The page can supply one in a signed run; a reads-only run cannot, so use the CLI with both keys.",
 		);
 	});
 

@@ -98,6 +98,11 @@ class Stand {
 	style: Record<string, string> = {};
 	/** Run every listener for `type` to the end. */
 	async fire(type: string): Promise<void> {
+		// As in a browser: a hidden or disabled control does not receive the
+		// click, so a handler's guard cannot be the only thing holding it.
+		if (this.hidden || this.disabled) {
+			return;
+		}
 		await Promise.all(
 			(this.listeners.get(type) ?? []).map((listener) =>
 				listener({ type, preventDefault() {} }),
@@ -105,6 +110,19 @@ class Stand {
 		);
 	}
 }
+
+describe("the stand-in element", () => {
+	it("delivers no click to a hidden or disabled control", async () => {
+		for (const state of ["hidden", "disabled"] as const) {
+			const control = new Stand();
+			control[state] = true;
+			const listener = vi.fn();
+			control.addEventListener("click", listener);
+			await control.fire("click");
+			expect(listener, state).not.toHaveBeenCalled();
+		}
+	});
+});
 
 let elements: Map<string, Stand>;
 const element = (id: string): Stand => {
@@ -376,28 +394,24 @@ describe("an invalid field", () => {
 });
 
 describe("the faucet button", () => {
-	it("says why it does nothing with no wallet connected", async () => {
+	it("is hidden with no wallet, so a click claims nothing", async () => {
 		const freighter = await import("../src/scripts/freighter.ts");
 		vi.mocked(freighter.connect).mockRejectedValueOnce(new Error("no wallet"));
 		await element("connect").fire("click");
 
+		expect(element("faucet").hidden).toBe(true);
 		await element("faucet").fire("click");
-
-		expect(element("wallet-state").textContent).toContain(
-			"Connect Varial before claiming",
-		);
+		expect(run.claimDemoTokens).not.toHaveBeenCalled();
 	});
 
-	it("says why it is blocked while a run is going", async () => {
+	it("is hidden during a run, so a click claims nothing", async () => {
 		vi.mocked(run.runChecks).mockReturnValueOnce(new Promise(() => {}));
 		const done = submit();
 		await vi.waitFor(() => expect(run.runChecks).toHaveBeenCalled());
 
+		expect(element("faucet").hidden).toBe(true);
 		await element("faucet").fire("click");
-
-		expect(element("wallet-state").textContent).toContain(
-			"A run is in progress",
-		);
+		expect(run.claimDemoTokens).not.toHaveBeenCalled();
 		done.catch(() => undefined);
 	});
 });
@@ -569,6 +583,28 @@ describe("a run with none of the token held", () => {
 		// the write checks report the missing key instead.
 		expect(request?.ownerSigner).toBeNull();
 		expect(freighter.freighterSigner).not.toHaveBeenCalled();
+	});
+
+	it("stops again when a later run holds none again", async () => {
+		element("contract").value =
+			"CDYOSYSK6C334LXIZULHLKOYRKF4HBQHLK7EIH5VEHQDCTJIBPZOHGXY";
+		await element("contract").fire("input");
+		vi.mocked(run.runChecks).mockResolvedValue({ results: [], exitCode: 0 });
+
+		vi.mocked(run.tokenBalance).mockResolvedValue(0n);
+		await submit();
+		expect(run.runChecks).not.toHaveBeenCalled();
+
+		vi.mocked(run.tokenBalance).mockResolvedValue(100n);
+		await submit();
+		expect(run.runChecks).toHaveBeenCalledOnce();
+
+		vi.mocked(run.tokenBalance).mockResolvedValue(0n);
+		await submit();
+		expect(run.runChecks).toHaveBeenCalledOnce();
+		expect(element("wallet-state").textContent).toContain(
+			"press Run again to run the reads only",
+		);
 	});
 
 	it("holds the owner's signer when the wallet holds the token", async () => {
