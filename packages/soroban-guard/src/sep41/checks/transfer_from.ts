@@ -8,9 +8,16 @@ import type { CheckResult } from "../../core/types.ts";
 import type { Sep41Context } from "../context.ts";
 import { submitCheckWrite } from "../write.ts";
 import { grantKey, submitApproval } from "./approve.ts";
-import { assertDeltas, writeEvidence } from "./delta.ts";
+import { assertDeltas, partialObservations, writeEvidence } from "./delta.ts";
 import { assessNativeTransfer } from "./native-xlm.ts";
-import { type QuantityRead, readAllowance, readBalance } from "./quantity.ts";
+import {
+	baselines,
+	readAllowance,
+	readBalance,
+	readErrors,
+	settleRead,
+	valueFrom,
+} from "./quantity.ts";
 import {
 	type CheckMeta,
 	classifyStanding,
@@ -40,27 +47,6 @@ const EXPECTED =
 
 const { unverifiable, failed } = verdictHelpers(transferFromMeta, EXPECTED);
 
-/** A defect is the contract's fault; anything else leaves us without a baseline. */
-function baselineProblem(
-	read: QuantityRead,
-	elapsed: () => number,
-): CheckResult | null {
-	if (read.kind === "defect") {
-		return failed(
-			`${read.detail}; the before state cannot be trusted`,
-			elapsed(),
-			read.error === "" ? {} : { error: read.error },
-		);
-	}
-	if (read.kind !== "value") {
-		return unverifiable(
-			`${read.detail}; cannot establish a before state to compare against`,
-			elapsed(),
-		);
-	}
-	return null;
-}
-
 export const transferFromCheck = {
 	...transferFromMeta,
 	description: "transfer_from() moves the amount and draws down the allowance",
@@ -76,6 +62,18 @@ export const transferFromCheck = {
 				const elapsed = () => Date.now() - started;
 				if (!isDeclared(ctx, "transfer_from")) {
 					return notImplemented(transferFromMeta, "transfer_from", elapsed());
+				}
+				// The premise is read through two getters. A spec that omits one
+				// is answered here, rather than by a blind call whose trap would
+				// be blamed on transfer_from.
+				const absent = ["balance", "allowance"].filter(
+					(method) => !isDeclared(ctx, method),
+				);
+				if (absent.length > 0) {
+					return unverifiable(
+						`the contract spec declares no ${absent.join(" or ")}(), which this check needs to establish its premise`,
+						elapsed(),
+					);
 				}
 
 				const { owner, spender } = ctx.parties;
@@ -107,38 +105,39 @@ export const transferFromCheck = {
 					);
 				}
 
-				const beforeOwner = await readBalance(ctx, owner.address);
-				const beforeSpender = await readBalance(ctx, spender.address);
-				// A known defect takes precedence over a missing read.
-				for (const read of [beforeOwner, beforeSpender]) {
-					if (read.kind === "defect") {
-						return failed(
-							`${read.detail}; the before state cannot be trusted`,
-							elapsed(),
-							read.error === "" ? {} : { error: read.error },
-						);
-					}
+				const ownerSettled = await settleRead(readBalance(ctx, owner.address));
+				const spenderSettled = await settleRead(
+					readBalance(ctx, spender.address),
+				);
+				const beforeBase = baselines({
+					holder: ownerSettled.read,
+					recipient: spenderSettled.read,
+				});
+				if (beforeBase.kind === "defect") {
+					return failed(
+						`${beforeBase.detail}; the before state cannot be trusted`,
+						elapsed(),
+						beforeBase.error === "" ? {} : { error: beforeBase.error },
+					);
 				}
-				const ownerProblem = baselineProblem(beforeOwner, elapsed);
-				if (ownerProblem !== null) {
-					return ownerProblem;
-				}
-				const spenderProblem = baselineProblem(beforeSpender, elapsed);
-				if (spenderProblem !== null) {
-					return spenderProblem;
-				}
-				if (beforeOwner.kind !== "value" || beforeSpender.kind !== "value") {
-					return unverifiable("balances unreadable", elapsed());
-				}
-				if (beforeOwner.amount < MOVE_AMOUNT) {
+				if (beforeBase.kind === "missing") {
+					const thrown = readErrors([ownerSettled, spenderSettled]);
 					return unverifiable(
-						`holder has ${beforeOwner.amount}, nothing to transfer`,
+						`${beforeBase.detail}; cannot establish a before state to compare against${thrown === undefined ? "" : ` (thrown: ${thrown})`}`,
+						elapsed(),
+					);
+				}
+				const beforeOwnerAmount = valueFrom(beforeBase, "holder").amount;
+				let spenderBaseline = valueFrom(beforeBase, "recipient").amount;
+				if (beforeOwnerAmount < MOVE_AMOUNT) {
+					return unverifiable(
+						`holder has ${beforeOwnerAmount}, nothing to transfer`,
 						elapsed(),
 					);
 				}
 				if (
-					beforeOwner.amount === ISSUER_SENTINEL_BALANCE ||
-					beforeSpender.amount === ISSUER_SENTINEL_BALANCE
+					beforeOwnerAmount === ISSUER_SENTINEL_BALANCE ||
+					spenderBaseline === ISSUER_SENTINEL_BALANCE
 				) {
 					return unverifiable(
 						"one party is the asset issuer (balance reads i64::MAX); issuer transfers mint or burn rather than move, so the delta proves nothing",
@@ -149,18 +148,36 @@ export const transferFromCheck = {
 					ctx.contractId,
 					ctx.networkPassphrase,
 				);
-				let holderBaseline = beforeOwner.amount;
+				let holderBaseline = beforeOwnerAmount;
 
-				const seeded = await readAllowance(ctx, owner.address, spender.address);
-				const seededProblem = baselineProblem(seeded, elapsed);
-				if (seededProblem !== null) {
-					return seededProblem;
+				const seededSettled = await settleRead(
+					readAllowance(ctx, owner.address, spender.address),
+				);
+				const seeded = seededSettled.read;
+				if (seeded.kind === "defect") {
+					return failed(
+						`${seeded.detail}; the before state cannot be trusted`,
+						elapsed(),
+						seeded.error === "" ? {} : { error: seeded.error },
+					);
 				}
 				if (seeded.kind !== "value") {
-					return unverifiable("allowance unreadable", elapsed());
+					return unverifiable(
+						`${seeded.detail}; the allowance cannot be read for setup`,
+						elapsed(),
+					);
 				}
 				// Use a sufficient standing allowance to avoid overwriting the existing grant.
 				if (seeded.amount < MOVE_AMOUNT) {
+					// A grant has to be made before it can be spent. Without
+					// approve() in the spec, no grant can be established, and
+					// this check has no premise to test.
+					if (!isDeclared(ctx, "approve")) {
+						return unverifiable(
+							"the contract spec declares no approve(), so no allowance can be established for this check",
+							elapsed(),
+						);
+					}
 					const approval = await submitApproval(
 						ctx,
 						MOVE_AMOUNT,
@@ -186,58 +203,80 @@ export const transferFromCheck = {
 					}
 					setupReceipt = { txHash: approval.txHash, ledger: approval.ledger };
 					if (!native) {
-						let refreshedOwner: QuantityRead;
-						try {
-							refreshedOwner = await readBalance(ctx, owner.address);
-						} catch (error) {
-							// The setup approval landed, so a failed read keeps its receipt: a
-							// reader can still find the transaction it settled.
-							return unverifiable(
-								"the setup approval applied, but reading the holder's balance afterwards failed",
+						// Both parties are read again: the approval moved a ledger
+						// forward, so the pre-setup balances may no longer describe
+						// who holds what, and the next write would be credited with
+						// a change setup caused.
+						const refreshedOwner = await settleRead(
+							readBalance(ctx, owner.address),
+						);
+						const refreshedSpender = await settleRead(
+							readBalance(ctx, spender.address),
+						);
+						const refreshed = baselines({
+							holder: refreshedOwner.read,
+							recipient: refreshedSpender.read,
+						});
+						if (refreshed.kind === "defect") {
+							return failed(
+								`${refreshed.detail}; the before state cannot be trusted`,
 								elapsed(),
-								errorText(error),
+								refreshed.error === "" ? {} : { error: refreshed.error },
 							);
 						}
-						if (refreshedOwner.kind !== "value") {
-							return (
-								baselineProblem(refreshedOwner, elapsed) ??
-								unverifiable("balances unreadable", elapsed())
+						if (refreshed.kind === "missing") {
+							const thrown = readErrors([refreshedOwner, refreshedSpender]);
+							return unverifiable(
+								`the setup approval applied, but the balances cannot be read afterwards: ${refreshed.detail}${thrown === undefined ? "" : ` (thrown: ${thrown})`}`,
+								elapsed(),
 							);
 						}
-						holderBaseline = refreshedOwner.amount;
+						holderBaseline = valueFrom(refreshed, "holder").amount;
+						spenderBaseline = valueFrom(refreshed, "recipient").amount;
+						if (holderBaseline < MOVE_AMOUNT) {
+							return unverifiable(
+								`holder has ${holderBaseline} after the setup approval, nothing to transfer`,
+								elapsed(),
+							);
+						}
 					}
 				}
 
-				let beforeAllowance: QuantityRead;
-				try {
-					beforeAllowance = await readAllowance(
-						ctx,
-						owner.address,
-						spender.address,
-					);
-				} catch (error) {
-					if (setupReceipt === undefined) {
-						throw error;
-					}
-					return unverifiable(
-						"the setup approval applied, but reading the allowance afterwards failed",
+				const allowanceSettled = await settleRead(
+					readAllowance(ctx, owner.address, spender.address),
+				);
+				const beforeAllowance = allowanceSettled.read;
+				if (beforeAllowance.kind === "defect") {
+					return failed(
+						`${beforeAllowance.detail}; the before state cannot be trusted`,
 						elapsed(),
-						errorText(error),
+						beforeAllowance.error === ""
+							? {}
+							: { error: beforeAllowance.error },
 					);
-				}
-				const allowanceProblem = baselineProblem(beforeAllowance, elapsed);
-				if (allowanceProblem !== null) {
-					return allowanceProblem;
 				}
 				if (beforeAllowance.kind !== "value") {
+					if (
+						allowanceSettled.error !== undefined &&
+						setupReceipt !== undefined
+					) {
+						return unverifiable(
+							"the setup approval applied, but reading the allowance afterwards failed",
+							elapsed(),
+							allowanceSettled.error,
+						);
+					}
 					return unverifiable(
-						"allowance unreadable after the setup approval",
+						`${beforeAllowance.detail}; allowance unreadable after the setup approval`,
 						elapsed(),
 					);
 				}
-				if (beforeAllowance.amount < MOVE_AMOUNT) {
+				const grantedAllowance = beforeAllowance.amount;
+				if (grantedAllowance < MOVE_AMOUNT) {
 					return unverifiable(
-						`the setup approval left an allowance of ${beforeAllowance.amount}; approve is not honouring the amount it was given`,
+						setupReceipt === undefined
+							? `the standing allowance was ${seeded.amount} and now reads ${grantedAllowance}; it may have expired, which allowance() cannot show`
+							: `the setup approval left an allowance of ${grantedAllowance}; approve is not honouring the amount it was given`,
 						elapsed(),
 					);
 				}
@@ -258,8 +297,8 @@ export const transferFromCheck = {
 
 				const before = {
 					holder: holderBaseline,
-					recipient: beforeSpender.amount,
-					allowance: beforeAllowance.amount,
+					recipient: spenderBaseline,
+					allowance: grantedAllowance,
 				};
 				if (submitted.kind === "timeout") {
 					return {
@@ -327,15 +366,8 @@ export const transferFromCheck = {
 				}
 
 				if (native) {
-					const after = await readAllowance(
-						ctx,
-						owner.address,
-						spender.address,
-					).catch(
-						(error: unknown): QuantityRead => ({
-							kind: "no-answer",
-							detail: errorText(error),
-						}),
+					const after = await settleRead(
+						readAllowance(ctx, owner.address, spender.address),
 					);
 					return assessNativeTransfer(
 						transferFromMeta,
@@ -351,93 +383,72 @@ export const transferFromCheck = {
 						],
 						elapsed(),
 						{
-							before: beforeAllowance.amount,
-							after,
+							before: grantedAllowance,
+							after: after.read,
 							delta: -MOVE_AMOUNT,
 						},
 					);
 				}
 
 				const settled = writeEvidence(submitted, before);
-				// Preserve the settled hash when a later state read fails.
-				let afterOwner: QuantityRead;
-				let afterSpender: QuantityRead;
-				let afterAllowance: QuantityRead;
-				try {
-					afterOwner = await readBalance(ctx, owner.address);
-					afterSpender = await readBalance(ctx, spender.address);
-					afterAllowance = await readAllowance(
-						ctx,
-						owner.address,
-						spender.address,
-					);
-				} catch (error) {
-					return {
-						...transferFromMeta,
-						status: "UNVERIFIABLE",
-						expected: EXPECTED,
-						actual: "transfer applied, but reading the state afterwards failed",
-						evidence: {
-							...settled,
-							error: errorText(error),
-						},
-						durationMs: elapsed(),
-					};
-				}
+				// Each read settles on its own: one throw must not discard the
+				// hash, nor a defect another read already returned.
+				const afterReads = await Promise.all([
+					settleRead(readBalance(ctx, owner.address)),
+					settleRead(readBalance(ctx, spender.address)),
+					settleRead(readAllowance(ctx, owner.address, spender.address)),
+				]);
+				const [afterOwnerRead, afterSpenderRead, afterAllowanceRead] =
+					afterReads;
+				const afterOwner = afterOwnerRead?.read;
+				const afterSpender = afterSpenderRead?.read;
+				const afterAllowance = afterAllowanceRead?.read;
+				const afterError = readErrors(afterReads);
 				for (const read of [afterOwner, afterSpender, afterAllowance]) {
-					if (read.kind === "defect") {
+					if (read?.kind === "defect") {
+						const defectError = [read.error, afterError]
+							.filter(
+								(text): text is string => text !== undefined && text !== "",
+							)
+							.join("; ");
 						return failed(`transfer applied, then ${read.detail}`, elapsed(), {
 							...settled,
-							...(read.error === "" ? {} : { error: read.error }),
+							...(defectError === "" ? {} : { error: defectError }),
 						});
 					}
 				}
-				if (
-					afterOwner.kind !== "value" ||
-					afterSpender.kind !== "value" ||
-					afterAllowance.kind !== "value"
-				) {
-					return {
-						...transferFromMeta,
-						status: "UNVERIFIABLE",
-						expected: EXPECTED,
-						actual: "transfer applied but the state was unreadable afterwards",
-						evidence: settled,
-						durationMs: elapsed(),
-					};
-				}
-
+				const partial = partialObservations([
+					{
+						label: "holder",
+						before: holderBaseline,
+						after: afterOwner ?? { kind: "no-answer", detail: "not read" },
+					},
+					{
+						label: "recipient",
+						before: spenderBaseline,
+						after: afterSpender ?? { kind: "no-answer", detail: "not read" },
+					},
+					{
+						label: "allowance",
+						before: grantedAllowance,
+						after: afterAllowance ?? { kind: "no-answer", detail: "not read" },
+					},
+				]);
 				return assertDeltas(
 					transferFromMeta,
 					EXPECTED,
-					[
-						{
-							label: "holder",
-							before: holderBaseline,
-							after: afterOwner.amount,
-						},
-						{
-							label: "recipient",
-							before: beforeSpender.amount,
-							after: afterSpender.amount,
-						},
-						{
-							label: "allowance",
-							before: beforeAllowance.amount,
-							after: afterAllowance.amount,
-						},
-					],
+					partial.observations,
 					[
 						{ label: "holder", delta: -MOVE_AMOUNT },
 						{ label: "recipient", delta: MOVE_AMOUNT },
 						{ label: "allowance", delta: -MOVE_AMOUNT },
 					],
-					writeEvidence(submitted, before, {
-						holder: afterOwner.amount,
-						recipient: afterSpender.amount,
-						allowance: afterAllowance.amount,
-					}),
+					{
+						...writeEvidence(submitted, before, partial.after),
+						...(afterError === undefined ? {} : { error: afterError }),
+					},
 					elapsed(),
+					partial.missing,
 				);
 			})();
 		} catch (error) {

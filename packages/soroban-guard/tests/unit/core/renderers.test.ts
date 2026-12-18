@@ -132,6 +132,18 @@ describe("ansi", () => {
 		vi.stubEnv("NO_COLOR", "");
 		expect(supportsColor({ isTTY: true, hasColors: () => true })).toBe(false);
 	});
+
+	// The package is published for browsers too, where `process` does not
+	// exist: reading it unguarded would throw before the stream is checked.
+	it("answers without a Node process global", () => {
+		vi.stubGlobal("process", undefined);
+		try {
+			expect(supportsColor({})).toBe(false);
+			expect(supportsColor({ isTTY: true, hasColors: () => true })).toBe(true);
+		} finally {
+			vi.unstubAllGlobals();
+		}
+	});
 });
 
 describe("renderJsonReport", () => {

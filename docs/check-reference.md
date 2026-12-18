@@ -310,10 +310,19 @@ together, and again when the answers come from different ledgers, up to
 four times; otherwise the check reports UNVERIFIABLE. A spend that
 succeeds reports FAIL.
 
+The spend's refusal is the verdict. If `allowance()` still reports a
+positive amount after the deadline, the result says so, but it stays PASS:
+SEP-41 says an expired entry "should be treated as a 0 amount allowance",
+and `should` is not a MUST this check gates on. The clause under test is
+`transfer_from`'s refusal, and failing the getter here would accuse the
+contract of something this check did not set out to prove. The amount is
+kept in the sentence and in the `allowance` evidence field.
+
 The only check that creates the condition it tests, and the only one that
-waits on wall-clock time — roughly half a minute, bounded at 60 seconds. A network
-that does not advance reports UNVERIFIABLE rather than hanging. Its grant
-is deliberately **not** recorded in the run's allowance registry: that
+waits on wall-clock time — roughly half a minute. The 60-second budget covers
+the polling, and one ledger request may still be in flight when it ends, so a
+network that does not advance reports UNVERIFIABLE rather than hanging. Its
+grant is deliberately **not** recorded in the run's allowance registry: that
 registry means "fresh, so a refusal is the contract's answer", which is
 the opposite of a grant built to lapse. Needs both keys, a funded holder,
 and non-issuer parties. Runs last, so its wait delays nothing else.

@@ -50,14 +50,19 @@ decimal strings. A value can also be diagnostic text such as `"unreadable"`.
 Keep the values as strings, or check that a value is a decimal integer
 before parsing it with an arbitrary-precision integer type.
 `txHash` identifies a transaction the checker tried to submit, including a
-write whose outcome is still unknown. `ledger` identifies the ledger of
-an observation or settled write. Some checks report additional fields. When
-a check confirmed a write with a second transaction, `confirmTxHash` and
-`confirmLedger` identify it and `confirmAfter` is the state it observed;
-`txHash`, `ledger`, `before` and `after` then describe the first
-transaction. When a check settled a setup approval before its measured
-operation, `setupTxHash` and `setupLedger` identify that approval, and
-`txHash` and `ledger` keep describing the measured operation. A single run can span multiple ledgers.
+write whose outcome is still unknown. `ledger` identifies the ledger of an
+observation or settled write. Some checks report additional fields. When a
+check confirmed a write with a second transaction, `confirmTxHash` and
+`confirmLedger` identify it and `confirmAfter` is the state it observed; a
+refused confirmation carries `confirmLedger` (the simulation ledger) with
+no `confirmTxHash`. `txHash`, `ledger`, `before` and `after` then describe
+the first transaction. When a check settled a setup approval before its
+measured operation, `setupTxHash` and `setupLedger` identify that approval;
+if the check fails after the approval landed, the evidence may carry only
+that receipt. A refused setup approval records the simulation ledger in
+`ledger`. Text renderers omit evidence for PASS checks — see the JSON or
+Markdown report for successful receipts. A single run can span multiple
+ledgers.
 
 ## Check status and exit code
 

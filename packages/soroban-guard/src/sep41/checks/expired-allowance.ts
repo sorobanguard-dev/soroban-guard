@@ -29,7 +29,12 @@ import type { CheckResult } from "../../core/types.ts";
 import type { Sep41Context } from "../context.ts";
 import { submitCheckWrite } from "../write.ts";
 import { submitApproval } from "./approve.ts";
-import { type QuantityRead, readAllowance, readBalance } from "./quantity.ts";
+import {
+	type QuantityRead,
+	readAllowance,
+	readBalance,
+	settleRead,
+} from "./quantity.ts";
 import {
 	inconclusiveResult,
 	type RefusalWording,
@@ -389,9 +394,11 @@ export const expiredAllowanceCheck = {
 					);
 				}
 
-				// The grant should be dead. If the contract still reports an amount,
-				// that is not yet a finding — `allowance()` is permitted to report a
-				// stale amount, and the spend is what settles it.
+				// The grant should be dead. If the contract still reports an
+				// amount, that is not the verdict this check reaches: SEP-41
+				// says an expired entry *should* be treated as 0, and the spend
+				// is what settles whether the deadline was honoured. The stale
+				// amount is named in the PASS sentence instead of gated on.
 				const standing = await readAllowance(
 					ctx,
 					owner.address,
@@ -479,12 +486,36 @@ export const expiredAllowanceCheck = {
 					) {
 						// Simulated as the spend was sent: with the spender's account
 						// as the source, as authorization is recorded relative to it.
-						spenderAccount ??= await ctx.server.getAccount(spender.address);
-						const [spend, holder, recipient] = await Promise.all([
-							callRead(ctx, "transfer_from", spendArgs, at, spenderAccount),
-							readBalance(ctx, owner.address, at),
-							readBalance(ctx, spender.address, at),
-						]);
+						if (spenderAccount === undefined) {
+							try {
+								spenderAccount = await ctx.server.getAccount(spender.address);
+							} catch (error) {
+								unread = { kind: "no-answer", detail: errorText(error) };
+								break;
+							}
+						}
+						// Each answer settles on its own: a throw from one request must
+						// not discard a defect another returned, nor the setup receipt.
+						const [spendSettled, holderSettled, recipientSettled] =
+							await Promise.all([
+								callRead(
+									ctx,
+									"transfer_from",
+									spendArgs,
+									at,
+									spenderAccount,
+								).then(
+									(spend) => ({ kind: "spend" as const, spend }),
+									(error: unknown) => ({
+										kind: "error" as const,
+										error: errorText(error),
+									}),
+								),
+								settleRead(readBalance(ctx, owner.address, at)),
+								settleRead(readBalance(ctx, spender.address, at)),
+							]);
+						const holder = holderSettled.read;
+						const recipient = recipientSettled.read;
 						// Both balances are in hand, so a defect in either is the
 						// contract's, whatever the other says.
 						const reads = [holder, recipient];
@@ -497,16 +528,23 @@ export const expiredAllowanceCheck = {
 								(read): read is Exclude<QuantityRead, { kind: "value" }> =>
 									read.kind !== "value",
 							);
+						if (spendSettled.kind === "error") {
+							unread ??= {
+								kind: "no-answer",
+								detail: `the spend simulation failed (${spendSettled.error})`,
+							};
+						}
 						if (
 							unread === undefined &&
+							spendSettled.kind === "spend" &&
 							holder.kind === "value" &&
 							recipient.kind === "value" &&
-							spend.ledger === holder.ledger &&
-							spend.ledger === recipient.ledger
+							spendSettled.spend.ledger === holder.ledger &&
+							spendSettled.spend.ledger === recipient.ledger
 						) {
 							seen = {
-								ledger: spend.ledger,
-								spend: spend.outcome,
+								ledger: spendSettled.spend.ledger,
+								spend: spendSettled.spend.outcome,
 								holder,
 								recipient,
 							};
@@ -535,13 +573,20 @@ export const expiredAllowanceCheck = {
 					}
 					const { ledger, spend, holder, recipient } = seen;
 					if (holder.amount < SPEND_AMOUNT) {
+						// The refusal happened at ledger `at`; the balances were
+						// observed at `ledger`. Record the refusal at its own ledger.
 						return unverifiable(
 							`the holder held ${holder.amount} at ledger ${ledger}, less than the spend, so the refusal may have been for funds rather than the deadline`,
 							elapsed(),
-							{ ledger, error: reading.diagnostics },
+							{ ledger: at, error: reading.diagnostics },
 						);
 					}
 					if (spend.kind !== "trapped" || classifyStanding(spend) !== null) {
+						// The re-simulation at this ledger tells a different story
+						// than the first refusal: record this observation's own
+						// diagnostics and ledger, not the first refusal's.
+						const refusalAt =
+							spend.kind === "ok" ? undefined : spend.diagnostics;
 						return unverifiable(
 							spend.kind === "trapped"
 								? `at ledger ${ledger} the spend was refused by the asset's own policy, not by the contract`
@@ -549,14 +594,20 @@ export const expiredAllowanceCheck = {
 									? `the spend refused at ledger ${at} would be allowed at ledger ${ledger}, with the holder funded, so the first refusal was not the deadline's`
 									: `the spend could not be simulated again at ledger ${ledger} (${spend.kind}: ${spend.diagnostics}), so the refusal at ledger ${at} cannot be tied to the deadline`,
 							elapsed(),
-							{ ledger, error: reading.diagnostics },
+							refusalAt === undefined
+								? { ledger }
+								: { ledger, error: refusalAt },
 						);
 					}
 					return {
 						...expiredMeta,
 						status: "PASS",
 						expected: EXPECTED,
-						actual: `a spend against an allowance that expired at ledger ${expiresAt} was refused at ledger ${ledger}, in which the holder held ${holder.amount} and the recipient could receive`,
+						actual: `a spend against an allowance that expired at ledger ${expiresAt} was refused at ledger ${ledger}, in which the holder held ${holder.amount} and the recipient could receive${
+							standing.kind === "value" && standing.amount > 0n
+								? `; allowance() still reported ${standing.amount} after the deadline, although SEP-41 says an expired entry should be treated as 0`
+								: ""
+						}`,
 						evidence: {
 							before: {
 								// The grant as read back right after approving, then

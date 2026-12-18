@@ -35,7 +35,12 @@ import { addressArg, amountArg } from "../../core/invoke.ts";
 import type { CheckResult } from "../../core/types.ts";
 import type { Sep41Context } from "../context.ts";
 import { submitCheckWrite } from "../write.ts";
-import { readAllowance, readBalance } from "./quantity.ts";
+import {
+	readAllowance,
+	readBalance,
+	readErrors,
+	settleRead,
+} from "./quantity.ts";
 import {
 	inconclusiveResult,
 	type RefusalWording,
@@ -114,9 +119,18 @@ export const unauthorizedTransferFromCheck = {
 		// The premise: there must be no allowance to violate. A leftover
 		// grant from an earlier run would make a refusal meaningless and a
 		// success unremarkable, so neither verdict would mean anything.
-		const allowance = await readAllowance(ctx, owner.address, spender.address);
-		const holding = await readBalance(ctx, owner.address);
-		const recipient = await readBalance(ctx, spender.address);
+		// Each read settles on its own: a timeout on one must not discard a
+		// defect another already returned.
+		const allowanceSettled = await settleRead(
+			readAllowance(ctx, owner.address, spender.address),
+		);
+		const holdingSettled = await settleRead(readBalance(ctx, owner.address));
+		const recipientSettled = await settleRead(
+			readBalance(ctx, spender.address),
+		);
+		const allowance = allowanceSettled.read;
+		const holding = holdingSettled.read;
+		const recipient = recipientSettled.read;
 		// Defects first across all three reads (transfer.ts precedent): a
 		// missing answer on one must not mask a defect on another.
 		for (const read of [allowance, holding, recipient]) {
@@ -128,9 +142,14 @@ export const unauthorizedTransferFromCheck = {
 				);
 			}
 		}
+		const thrown = readErrors([
+			allowanceSettled,
+			holdingSettled,
+			recipientSettled,
+		]);
 		if (allowance.kind !== "value") {
 			return unverifiable(
-				"allowance unreadable; cannot establish that the spender is unauthorized",
+				`${allowance.detail}; cannot establish that the spender is unauthorized`,
 				elapsed(),
 			);
 		}
@@ -145,7 +164,7 @@ export const unauthorizedTransferFromCheck = {
 		// not exist proves nothing about permission.
 		if (holding.kind !== "value") {
 			return unverifiable(
-				"holder balance unreadable; cannot establish that there is anything to take",
+				`${holding.detail}; cannot establish that there is anything to take${thrown === undefined ? "" : ` (thrown: ${thrown})`}`,
 				elapsed(),
 			);
 		}

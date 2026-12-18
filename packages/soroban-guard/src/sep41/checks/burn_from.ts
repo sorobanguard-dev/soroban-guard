@@ -27,8 +27,15 @@ import type { CheckResult } from "../../core/types.ts";
 import type { Sep41Context } from "../context.ts";
 import { submitCheckWrite } from "../write.ts";
 import { grantKey, submitApproval } from "./approve.ts";
-import { assertDeltas, writeEvidence } from "./delta.ts";
-import { type QuantityRead, readAllowance, readBalance } from "./quantity.ts";
+import { assertDeltas, partialObservations, writeEvidence } from "./delta.ts";
+import {
+	baselines,
+	readAllowance,
+	readBalance,
+	readErrors,
+	settleRead,
+	valueFrom,
+} from "./quantity.ts";
 import {
 	type CheckMeta,
 	classifyStanding,
@@ -74,6 +81,15 @@ export const burnFromCheck = {
 				if (!isDeclared(ctx, "burn_from")) {
 					return notImplemented(burnFromMeta, "burn_from", elapsed());
 				}
+				const absent = ["balance", "allowance"].filter(
+					(method) => !isDeclared(ctx, method),
+				);
+				if (absent.length > 0) {
+					return unverifiable(
+						`the contract spec declares no ${absent.join(" or ")}(), which this check needs to establish its premise`,
+						elapsed(),
+					);
+				}
 
 				const { owner, spender } = ctx.parties;
 				if (owner.signer === undefined || spender.signer === undefined) {
@@ -98,35 +114,42 @@ export const burnFromCheck = {
 					);
 				}
 
-				const beforeOwner = await readBalance(ctx, owner.address);
+				const ownerSettled = await settleRead(readBalance(ctx, owner.address));
 				// The header promises the spender's own balance does not change — a
 				// contract that debited both would be double-spending — so it has to
 				// be observed, not assumed.
-				const beforeSpender = await readBalance(ctx, spender.address);
+				const spenderSettled = await settleRead(
+					readBalance(ctx, spender.address),
+				);
 				// Defects first across both reads (transfer.ts precedent): a missing
 				// answer on one must not mask a defect on the other.
-				for (const read of [beforeOwner, beforeSpender]) {
-					if (read.kind === "defect") {
-						return failed(
-							`${read.detail}; the before state cannot be trusted`,
-							elapsed(),
-							read.error === "" ? {} : { error: read.error },
-						);
-					}
+				const beforeBase = baselines({
+					holder: ownerSettled.read,
+					spender: spenderSettled.read,
+				});
+				if (beforeBase.kind === "defect") {
+					return failed(
+						`${beforeBase.detail}; the before state cannot be trusted`,
+						elapsed(),
+						beforeBase.error === "" ? {} : { error: beforeBase.error },
+					);
 				}
-				if (beforeOwner.kind !== "value") {
+				if (beforeBase.kind === "missing") {
+					const thrown = readErrors([ownerSettled, spenderSettled]);
 					return unverifiable(
-						"balance unreadable; cannot establish a before state to compare against",
+						`${beforeBase.detail}; cannot establish a before state to compare against${thrown === undefined ? "" : ` (thrown: ${thrown})`}`,
 						elapsed(),
 					);
 				}
-				if (beforeOwner.amount < BURN_AMOUNT) {
+				const beforeOwnerAmount = valueFrom(beforeBase, "holder").amount;
+				let spenderBaseline = valueFrom(beforeBase, "spender").amount;
+				if (beforeOwnerAmount < BURN_AMOUNT) {
 					return unverifiable(
-						`holder has ${beforeOwner.amount}, nothing to burn`,
+						`holder has ${beforeOwnerAmount}, nothing to burn`,
 						elapsed(),
 					);
 				}
-				if (beforeOwner.amount === ISSUER_SENTINEL_BALANCE) {
+				if (beforeOwnerAmount === ISSUER_SENTINEL_BALANCE) {
 					return unverifiable(
 						"holder is the asset issuer (balance reads i64::MAX); burning from an issuer does not decrease it, so the delta proves nothing — point OWNER_SECRET at a holding account",
 						elapsed(),
@@ -135,17 +158,9 @@ export const burnFromCheck = {
 				// The baseline the delta below asserts against. Re-pointed after a
 				// setup submit lands: the approval is signed by the holder, so on a
 				// fee-asset the reads above predate a fee debit.
-				let holderBaseline = beforeOwner.amount;
+				let holderBaseline = beforeOwnerAmount;
 
-				// Spender already read and defect-cleared above; here only the
-				// no-answer case remains.
-				if (beforeSpender.kind !== "value") {
-					return unverifiable(
-						"spender balance unreadable; cannot establish that the burn leaves it untouched",
-						elapsed(),
-					);
-				}
-				if (beforeSpender.amount === ISSUER_SENTINEL_BALANCE) {
+				if (spenderBaseline === ISSUER_SENTINEL_BALANCE) {
 					return unverifiable(
 						"spender is the asset issuer (balance reads i64::MAX); its balance does not move with a burn, so the untouched-spender assertion proves nothing — point SPENDER_SECRET at a non-issuer account",
 						elapsed(),
@@ -175,6 +190,12 @@ export const burnFromCheck = {
 				// Whether this run established the allowance itself is answered by
 				// the registry, not by whether setup ran just now (see transfer_from).
 				if (seeded.amount < BURN_AMOUNT) {
+					if (!isDeclared(ctx, "approve")) {
+						return unverifiable(
+							"the contract spec declares no approve(), so no allowance can be established for this check",
+							elapsed(),
+						);
+					}
 					const approval = await submitApproval(
 						ctx,
 						BURN_AMOUNT,
@@ -205,52 +226,43 @@ export const burnFromCheck = {
 					// also pays the fee the baseline above predates a debit this
 					// check itself caused — re-read it rather than report the
 					// network's fee as the contract's doing (see transfer_from).
-					let refreshedOwner: QuantityRead;
-					try {
-						refreshedOwner = await readBalance(ctx, owner.address);
-					} catch (error) {
-						// The setup approval landed, so a failed read keeps its receipt: a
-						// reader can still find the transaction it settled.
-						return unverifiable(
-							"the setup approval applied, but reading the holder's balance afterwards failed",
-							elapsed(),
-							errorText(error),
-						);
-					}
-					if (refreshedOwner.kind === "defect") {
+					const refreshedOwner = await settleRead(
+						readBalance(ctx, owner.address),
+					);
+					const refreshedSpender = await settleRead(
+						readBalance(ctx, spender.address),
+					);
+					const refreshed = baselines({
+						holder: refreshedOwner.read,
+						spender: refreshedSpender.read,
+					});
+					if (refreshed.kind === "defect") {
 						return failed(
-							`${refreshedOwner.detail}; the before state cannot be trusted`,
+							`${refreshed.detail}; the before state cannot be trusted`,
 							elapsed(),
-							refreshedOwner.error === ""
-								? {}
-								: { error: refreshedOwner.error },
+							refreshed.error === "" ? {} : { error: refreshed.error },
 						);
 					}
-					if (refreshedOwner.kind !== "value") {
+					if (refreshed.kind === "missing") {
+						const thrown = readErrors([refreshedOwner, refreshedSpender]);
 						return unverifiable(
-							"balance unreadable; cannot establish a before state to compare against",
+							`the setup approval applied, but the balances cannot be read afterwards: ${refreshed.detail}${thrown === undefined ? "" : ` (thrown: ${thrown})`}`,
 							elapsed(),
 						);
 					}
-					holderBaseline = refreshedOwner.amount;
-				}
-				let beforeAllowance: QuantityRead;
-				try {
-					beforeAllowance = await readAllowance(
-						ctx,
-						owner.address,
-						spender.address,
-					);
-				} catch (error) {
-					if (setupReceipt === undefined) {
-						throw error;
+					holderBaseline = valueFrom(refreshed, "holder").amount;
+					spenderBaseline = valueFrom(refreshed, "spender").amount;
+					if (holderBaseline < BURN_AMOUNT) {
+						return unverifiable(
+							`holder has ${holderBaseline} after the setup approval, nothing to burn`,
+							elapsed(),
+						);
 					}
-					return unverifiable(
-						"the setup approval applied, but reading the allowance afterwards failed",
-						elapsed(),
-						errorText(error),
-					);
 				}
+				const allowanceSettled = await settleRead(
+					readAllowance(ctx, owner.address, spender.address),
+				);
+				const beforeAllowance = allowanceSettled.read;
 				if (beforeAllowance.kind === "defect") {
 					return failed(
 						`${beforeAllowance.detail}; the before state cannot be trusted`,
@@ -261,14 +273,27 @@ export const burnFromCheck = {
 					);
 				}
 				if (beforeAllowance.kind !== "value") {
+					if (
+						allowanceSettled.error !== undefined &&
+						setupReceipt !== undefined
+					) {
+						return unverifiable(
+							"the setup approval applied, but reading the allowance afterwards failed",
+							elapsed(),
+							allowanceSettled.error,
+						);
+					}
 					return unverifiable(
-						"allowance unreadable after the setup approval",
+						`${beforeAllowance.detail}; allowance unreadable after the setup approval`,
 						elapsed(),
 					);
 				}
-				if (beforeAllowance.amount < BURN_AMOUNT) {
+				const grantedAllowance = beforeAllowance.amount;
+				if (grantedAllowance < BURN_AMOUNT) {
 					return unverifiable(
-						`the setup approval left an allowance of ${beforeAllowance.amount}; approve is not honouring the amount it was given`,
+						setupReceipt === undefined
+							? `the standing allowance was ${seeded.amount} and now reads ${grantedAllowance}; it may have expired, which allowance() cannot show`
+							: `the setup approval left an allowance of ${grantedAllowance}; approve is not honouring the amount it was given`,
 						elapsed(),
 					);
 				}
@@ -285,8 +310,8 @@ export const burnFromCheck = {
 
 				const before = {
 					holder: holderBaseline,
-					spender: beforeSpender.amount,
-					allowance: beforeAllowance.amount,
+					spender: spenderBaseline,
+					allowance: grantedAllowance,
 				};
 				if (submitted.kind === "timeout") {
 					return {
@@ -366,74 +391,53 @@ export const burnFromCheck = {
 				const settled = writeEvidence(submitted, before);
 				// The burn has applied and the tokens are gone, so a failed
 				// after-read must not discard the hash: it is the only record of
-				// what happened to them.
-				let afterOwner: QuantityRead;
-				let afterSpender: QuantityRead;
-				let afterAllowance: QuantityRead;
-				try {
-					afterOwner = await readBalance(ctx, owner.address);
-					afterSpender = await readBalance(ctx, spender.address);
-					afterAllowance = await readAllowance(
-						ctx,
-						owner.address,
-						spender.address,
-					);
-				} catch (error) {
-					return {
-						...burnFromMeta,
-						status: "UNVERIFIABLE",
-						expected: EXPECTED,
-						actual: "burn applied, but reading the state afterwards failed",
-						evidence: {
-							...settled,
-							error: errorText(error),
-						},
-						durationMs: elapsed(),
-					};
-				}
+				// what happened to them. Each read settles on its own for the
+				// same reason.
+				const afterReads = await Promise.all([
+					settleRead(readBalance(ctx, owner.address)),
+					settleRead(readBalance(ctx, spender.address)),
+					settleRead(readAllowance(ctx, owner.address, spender.address)),
+				]);
+				const [afterOwnerRead, afterSpenderRead, afterAllowanceRead] =
+					afterReads;
+				const afterOwner = afterOwnerRead?.read;
+				const afterSpender = afterSpenderRead?.read;
+				const afterAllowance = afterAllowanceRead?.read;
+				const afterError = readErrors(afterReads);
 				for (const read of [afterOwner, afterSpender, afterAllowance]) {
-					if (read.kind === "defect") {
+					if (read?.kind === "defect") {
+						const defectError = [read.error, afterError]
+							.filter(
+								(text): text is string => text !== undefined && text !== "",
+							)
+							.join("; ");
 						return failed(`burn applied, then ${read.detail}`, elapsed(), {
 							...settled,
-							...(read.error === "" ? {} : { error: read.error }),
+							...(defectError === "" ? {} : { error: defectError }),
 						});
 					}
 				}
-				if (
-					afterOwner.kind !== "value" ||
-					afterSpender.kind !== "value" ||
-					afterAllowance.kind !== "value"
-				) {
-					return {
-						...burnFromMeta,
-						status: "UNVERIFIABLE",
-						expected: EXPECTED,
-						actual: "burn applied but the state was unreadable afterwards",
-						evidence: settled,
-						durationMs: elapsed(),
-					};
-				}
-
+				const partial = partialObservations([
+					{
+						label: "holder",
+						before: holderBaseline,
+						after: afterOwner ?? { kind: "no-answer", detail: "not read" },
+					},
+					{
+						label: "spender",
+						before: spenderBaseline,
+						after: afterSpender ?? { kind: "no-answer", detail: "not read" },
+					},
+					{
+						label: "allowance",
+						before: grantedAllowance,
+						after: afterAllowance ?? { kind: "no-answer", detail: "not read" },
+					},
+				]);
 				return assertDeltas(
 					burnFromMeta,
 					EXPECTED,
-					[
-						{
-							label: "holder",
-							before: holderBaseline,
-							after: afterOwner.amount,
-						},
-						{
-							label: "spender",
-							before: beforeSpender.amount,
-							after: afterSpender.amount,
-						},
-						{
-							label: "allowance",
-							before: beforeAllowance.amount,
-							after: afterAllowance.amount,
-						},
-					],
+					partial.observations,
 					[
 						{ label: "holder", delta: -BURN_AMOUNT },
 						// The spender authorises the burn but pays nothing for it, so
@@ -447,12 +451,12 @@ export const burnFromCheck = {
 						{ label: "spender", delta: 0n },
 						{ label: "allowance", delta: -BURN_AMOUNT },
 					],
-					writeEvidence(submitted, before, {
-						holder: afterOwner.amount,
-						spender: afterSpender.amount,
-						allowance: afterAllowance.amount,
-					}),
+					{
+						...writeEvidence(submitted, before, partial.after),
+						...(afterError === undefined ? {} : { error: afterError }),
+					},
 					elapsed(),
+					partial.missing,
 				);
 			})();
 		} catch (error) {

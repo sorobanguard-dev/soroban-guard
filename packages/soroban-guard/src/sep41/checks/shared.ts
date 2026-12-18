@@ -278,10 +278,14 @@ export function setupEvidence(
 			`unhandled submission kind: ${(result as { kind: string }).kind}`,
 		);
 	}
+	const ledger = result.ledger ?? result.simulationLedger;
 	return {
 		error: result.diagnostics,
 		...(result.txHash === undefined ? {} : { txHash: result.txHash }),
-		...(result.ledger === undefined ? {} : { ledger: result.ledger }),
+		// A refusal thrown at simulation never became a transaction, so its
+		// ledger is the simulation's observation ledger. Recording it places
+		// the refusal in time.
+		...(ledger === undefined ? {} : { ledger }),
 	};
 }
 

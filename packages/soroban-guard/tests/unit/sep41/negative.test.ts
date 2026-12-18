@@ -194,6 +194,17 @@ describe("unauthorizedTransferFromCheck", () => {
 
 	// If the contract wrongly allows the spend, the unit lands on a key this
 	// process discards at exit. The FAIL would be right; the loss is real.
+	// A defect in one premise read is the contract's answer even when a
+	// later read throws: the throw is one missing observation, not a tool
+	// failure that discards the finding.
+	it("FAILs a defective allowance even when a later balance read throws", async () => {
+		const result = await unauthorizedTransferFromCheck.run(
+			ctxWith(sequencedServer([okResponse(-1n)])),
+		);
+		expect(result.status).toBe("FAIL");
+		expect(result.actual).toContain("negative");
+	});
+
 	it("is UNVERIFIABLE when the spender is a generated throwaway", async () => {
 		const submit = stubSubmit(rejected("refused"));
 		const ctx = ctxWith(sequencedServer([okResponse(0n)]));

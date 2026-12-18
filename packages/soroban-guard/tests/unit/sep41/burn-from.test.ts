@@ -42,6 +42,7 @@ describe("burnFromCheck", () => {
 					okResponse(0n),
 					okResponse(0n),
 					okResponse(100n),
+					okResponse(0n),
 				]),
 			),
 		);
@@ -69,6 +70,7 @@ describe("burnFromCheck", () => {
 					okResponse(0n),
 					okResponse(0n),
 					okResponse(100n),
+					okResponse(0n),
 					okResponse(1n),
 					okResponse(0n),
 				]),
@@ -122,6 +124,7 @@ describe("burnFromCheck", () => {
 					okResponse(7n),
 					okResponse(0n),
 					okResponse(100n),
+					okResponse(7n),
 					okResponse(1n),
 					okResponse(99n),
 					okResponse(7n),
@@ -162,6 +165,7 @@ describe("burnFromCheck", () => {
 					okResponse(7n),
 					okResponse(0n),
 					okResponse(99999n),
+					okResponse(7n),
 					okResponse(1n),
 					okResponse(99998n),
 					okResponse(7n),
@@ -186,6 +190,7 @@ describe("burnFromCheck", () => {
 					okResponse(7n),
 					okResponse(0n),
 					okResponse(100n),
+					okResponse(7n),
 					okResponse(1n),
 					okResponse(99n),
 					okResponse(7n),
@@ -199,6 +204,25 @@ describe("burnFromCheck", () => {
 
 	// The header promises the spender pays nothing. A contract that debited
 	// it alongside the holder would be double-spending.
+	// Two allowance reads disagreeing are described as what was seen: a
+	// standing grant can lapse, and allowance() cannot show its deadline.
+	it("does not blame approve for a standing allowance that lapsed", async () => {
+		stubSubmit(APPLIED);
+		const result = await burnFromCheck.run(
+			writeCtx(
+				sequencedServer([
+					okResponse(100n),
+					okResponse(7n),
+					okResponse(1n),
+					okResponse(0n),
+				]),
+			),
+		);
+		expect(result.status).toBe("UNVERIFIABLE");
+		expect(result.actual).toContain("may have expired");
+		expect(result.actual).not.toContain("approve is not honouring");
+	});
+
 	it("FAILs when the spender was debited too", async () => {
 		stubSubmit(APPLIED);
 		const result = await burnFromCheck.run(

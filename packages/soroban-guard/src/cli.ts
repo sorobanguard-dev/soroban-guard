@@ -4,7 +4,7 @@ import { parseArgs } from "node:util";
 import { type Account, Keypair, rpc, StrKey } from "@stellar/stellar-sdk";
 import { KeypairSigner } from "@stellar/stellar-sdk/contract";
 import { createCliProgress, shortCheckId } from "./cli-progress.ts";
-import { supportsColor } from "./core/ansi.ts";
+import { supportsColor, terminalText } from "./core/ansi.ts";
 import { TESTNET_PASSPHRASE, writeRefusalReason } from "./core/consent.ts";
 import { errorText, redactSecretSeeds } from "./core/error-text.ts";
 import { fundAccountInLedger, loadSourceAccount } from "./core/funding.ts";
@@ -46,14 +46,16 @@ Options:
   --help, -h                 Print this help
 
 Environment:
-  OWNER_SECRET        holder signing key; without it writes report UNVERIFIABLE
+  OWNER_SECRET        holder signing key; without a signing key writes report UNVERIFIABLE
   OWNER_ADDRESS       holder address when no secret is set
   SPENDER_SECRET      spender signing key for delegated checks
   SPENDER_ADDRESS     spender address when no secret is set
   SOROBAN_RPC_URL     RPC endpoint when --rpc-url is omitted
   NETWORK_PASSPHRASE  network identity when --passphrase is omitted
 
-Exit codes: 0 conformant, 1 finding, 2 no verdict reached.`;
+Unset both OWNER_SECRET and SPENDER_SECRET to disable signed checks.
+
+Exit codes: 0 conformant, 1 finding, 2 evidence incomplete or the run could not finish.`;
 
 /**
  * The version in the manifest next to this file — `package.json` sits
@@ -138,7 +140,11 @@ function failWith(format: Format, message: string): never {
 			})}\n`,
 		);
 	} else {
-		writeSync(2, `${safe}\n`);
+		// Terminal text: control characters that reorder or hide text
+		// (newline, ESC, bidi overrides) become spaces so one check's
+		// error cannot split across lines or swallow the next. JSON
+		// output stays JSON-encoded and is not touched here.
+		writeSync(2, `${terminalText(safe)}\n`);
 	}
 	process.exit(2);
 }
@@ -566,7 +572,7 @@ async function assess(): Promise<CheckResult[]> {
 					);
 				} catch (error) {
 					process.stderr.write(
-						`${redactForOutput(`warning: the spender account could not be funded (${errorText(error)}); the checks it signs will report it`)}\n`,
+						`${terminalText(redactForOutput(`warning: the spender account could not be funded (${errorText(error)}); the checks it signs will report it`))}\n`,
 					);
 				}
 			}

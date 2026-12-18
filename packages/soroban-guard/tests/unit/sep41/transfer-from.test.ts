@@ -43,6 +43,7 @@ describe("transferFromCheck", () => {
 					okResponse(0n),
 					okResponse(0n),
 					okResponse(100n),
+					okResponse(0n),
 				]),
 			),
 		);
@@ -121,6 +122,7 @@ describe("transferFromCheck", () => {
 					okResponse(5n),
 					okResponse(0n),
 					okResponse(100n),
+					okResponse(5n),
 					okResponse(1n),
 					okResponse(99n),
 					okResponse(6n),
@@ -144,6 +146,7 @@ describe("transferFromCheck", () => {
 					okResponse(5n),
 					okResponse(0n),
 					okResponse(99999n),
+					okResponse(5n),
 					okResponse(1n),
 					okResponse(99998n),
 					okResponse(6n),
@@ -189,6 +192,7 @@ describe("transferFromCheck", () => {
 					okResponse(5n),
 					okResponse(0n),
 					okResponse(100n),
+					okResponse(5n),
 					okResponse(1n),
 					okResponse(99n),
 					okResponse(6n),
@@ -212,6 +216,7 @@ describe("transferFromCheck", () => {
 					okResponse(5n),
 					okResponse(0n),
 					okResponse(100n),
+					okResponse(5n),
 					okResponse(1n),
 					okResponse(99n),
 					okResponse(5n),
@@ -221,6 +226,79 @@ describe("transferFromCheck", () => {
 		);
 		expect(result.status).toBe("FAIL");
 		expect(result.actual).toContain("recipient 0, expected +1");
+	});
+
+	// A proven mismatch survives an unreadable sibling: the holder did not
+	// move although a transfer_from was submitted.
+	it("FAILs an unchanged holder even when the allowance read throws", async () => {
+		stubSubmit(APPLIED);
+		const result = await transferFromCheck.run(
+			writeCtx(
+				sequencedServer([
+					okResponse(100n),
+					okResponse(5n),
+					// Sufficient standing allowance, so setup is skipped.
+					okResponse(5n),
+					okResponse(5n),
+					okResponse(100n),
+					okResponse(6n),
+					// The allowance after the write throws: stub exhausted.
+				]),
+			),
+		);
+		expect(result.status).toBe("FAIL");
+		expect(result.actual).toContain("holder 0, expected -1");
+	});
+
+	// The holder can be drained between the setup approval and the spend.
+	// The premise is then gone, so the check reports UNVERIFIABLE with the
+	// setup's receipt instead of FAILing a refusal it knew was unaffordable.
+	it("is UNVERIFIABLE when the holder is drained during the setup approval", async () => {
+		stubSubmit(APPLIED);
+		const result = await transferFromCheck.run(
+			writeCtx(
+				sequencedServer([
+					okResponse(10n),
+					okResponse(5n),
+					okResponse(0n),
+					okResponse(0n),
+					okResponse(5n),
+				]),
+			),
+		);
+		expect(result.status).toBe("UNVERIFIABLE");
+		expect(result.actual).toContain("nothing to transfer");
+		expect(result.evidence.setupTxHash).toBe(APPLIED.txHash);
+	});
+
+	// Two allowance reads disagreeing are described as what was seen: a
+	// standing grant can lapse, and allowance() cannot show its deadline.
+	// Blaming the approval would send a reader to a transaction that never
+	// existed.
+	it("does not blame approve for a standing allowance that lapsed", async () => {
+		stubSubmit(APPLIED);
+		const result = await transferFromCheck.run(
+			writeCtx(
+				sequencedServer([
+					okResponse(100n),
+					okResponse(5n),
+					okResponse(1n),
+					okResponse(0n),
+				]),
+			),
+		);
+		expect(result.status).toBe("UNVERIFIABLE");
+		expect(result.actual).toContain("may have expired");
+		expect(result.actual).not.toContain("approve is not honouring");
+	});
+
+	it("reports a missing balance() as no premise instead of calling it", async () => {
+		const result = await transferFromCheck.run({
+			...writeCtx(sequencedServer([])),
+			specFunctions: ["transfer_from", "allowance", "approve"],
+		});
+		expect(result.status).toBe("UNVERIFIABLE");
+		expect(result.actual).toContain("declares no balance()");
 	});
 
 	it("is UNVERIFIABLE without the spender's key", async () => {
@@ -304,6 +382,7 @@ describe("transferFromCheck", () => {
 					// Insufficient, so the suite seeds the allowance itself.
 					okResponse(0n),
 					okResponse(100n),
+					okResponse(5n),
 					okResponse(1n),
 				]),
 			),

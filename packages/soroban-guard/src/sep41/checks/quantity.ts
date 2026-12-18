@@ -7,14 +7,51 @@
  * is what makes a check report UNVERIFIABLE in the same run where the
  * matching read check FAILs, one contract with two answers.
  */
+import { errorText } from "../../core/error-text.ts";
 import { addressArg } from "../../core/invoke.ts";
 import type { Sep41Context } from "../context.ts";
-import { callRead, classifyStanding, describeValue } from "./shared.ts";
+import {
+	callRead,
+	classifyStanding,
+	describeValue,
+	isDeclared,
+} from "./shared.ts";
 
 export type QuantityRead =
 	| { readonly kind: "value"; readonly amount: bigint; readonly ledger: number }
 	| { readonly kind: "defect"; readonly detail: string; readonly error: string }
 	| { readonly kind: "no-answer"; readonly detail: string };
+
+/**
+ * A read that may throw, settled into a value: one failed request becomes
+ * the no-answer it is, so a sibling read's defect or value is not discarded
+ * by an unrelated timeout. `error` keeps the thrown text for the evidence.
+ */
+export interface SettledRead {
+	readonly read: QuantityRead;
+	readonly error?: string;
+}
+
+export async function settleRead(
+	read: Promise<QuantityRead>,
+): Promise<SettledRead> {
+	try {
+		return { read: await read };
+	} catch (error) {
+		return {
+			read: { kind: "no-answer", detail: errorText(error) },
+			error: errorText(error),
+		};
+	}
+}
+
+/** The thrown errors among settled reads, as one evidence string. */
+export function readErrors(reads: readonly SettledRead[]): string | undefined {
+	const errors = reads.flatMap((settled) =>
+		settled.error === undefined ? [] : [settled.error],
+	);
+	return errors.length === 0 ? undefined : errors.join("; ");
+}
 
 /**
  * `method` names the SEP-41 getter so diagnostics say which one misbehaved,
@@ -131,6 +168,16 @@ export function readBalance(
 	address: string,
 	minLedger?: number,
 ): Promise<QuantityRead> {
+	// Guarded here rather than in readQuantity: a caller that needs a getter
+	// the spec does not declare gets no answer to act on, instead of a blind
+	// call whose trap would be blamed on the member under test.
+	if (!isDeclared(ctx, "balance")) {
+		return Promise.resolve({
+			kind: "no-answer",
+			detail:
+				"the contract spec declares no balance(), so this premise cannot be read",
+		});
+	}
 	return readQuantity(ctx, "balance", "balance", [address], minLedger);
 }
 
@@ -140,6 +187,13 @@ export function readAllowance(
 	spender: string,
 	minLedger?: number,
 ): Promise<QuantityRead> {
+	if (!isDeclared(ctx, "allowance")) {
+		return Promise.resolve({
+			kind: "no-answer",
+			detail:
+				"the contract spec declares no allowance(), so this premise cannot be read",
+		});
+	}
 	return readQuantity(
 		ctx,
 		"allowance",
@@ -147,4 +201,80 @@ export function readAllowance(
 		[owner, spender],
 		minLedger,
 	);
+}
+
+/**
+ * Several baseline reads at once: either every value, or the first problem
+ * to report instead.
+ *
+ * A defect (a negative or wrongly typed quantity, a trap that is not asset
+ * standing) outranks a missing answer, whichever read it came from, so one
+ * unreadable getter cannot hide a contract defect in another. Callers get
+ * values only in the `values` case, so no branch after this has to
+ * re-check what was already decided.
+ */
+export type BaselineSet =
+	| {
+			readonly kind: "values";
+			readonly values: Readonly<
+				Record<string, Extract<QuantityRead, { kind: "value" }>>
+			>;
+	  }
+	| { readonly kind: "defect"; readonly detail: string; readonly error: string }
+	| {
+			readonly kind: "missing";
+			/** The first unreadable label's own diagnostic. */
+			readonly detail: string;
+			/** Every label that could not be read. */
+			readonly labels: readonly string[];
+	  };
+
+export function baselines(
+	reads: Readonly<Record<string, QuantityRead>>,
+): BaselineSet {
+	const entries = Object.entries(reads);
+	for (const [, read] of entries) {
+		if (read.kind === "defect") {
+			return { kind: "defect", detail: read.detail, error: read.error };
+		}
+	}
+	const missing = entries.filter(
+		(entry): entry is [string, Exclude<QuantityRead, { kind: "value" }>] =>
+			entry[1].kind !== "value",
+	);
+	if (missing.length > 0) {
+		const first = missing[0];
+		if (first !== undefined) {
+			return {
+				kind: "missing",
+				detail: first[1].detail,
+				labels: missing.map(([label]) => label),
+			};
+		}
+	}
+	const values: Record<string, Extract<QuantityRead, { kind: "value" }>> = {};
+	for (const [label, read] of entries) {
+		if (read.kind !== "value") {
+			throw new Error(`baselines: ${label} was neither a value nor reported`);
+		}
+		values[label] = read;
+	}
+	return { kind: "values", values };
+}
+
+/**
+ * One value from a `baselines` answer, by the label it was read under.
+ *
+ * Throws only when the caller asks for a label it did not pass, which is a
+ * programming error rather than a contract outcome.
+ */
+export function valueFrom(
+	set: Extract<BaselineSet, { kind: "values" }>,
+	label: string,
+): Extract<QuantityRead, { kind: "value" }> {
+	const read = set.values[label];
+	if (read === undefined) {
+		throw new Error(`baselines: no read for ${label}`);
+	}
+	return read;
 }

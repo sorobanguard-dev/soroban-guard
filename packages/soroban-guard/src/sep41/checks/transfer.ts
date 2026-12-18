@@ -3,14 +3,13 @@
  * For issued assets and WASM tokens, concurrent activity can affect the
  * separate before and after reads.
  */
-import { errorText } from "../../core/error-text.ts";
 import { addressArg, amountArg } from "../../core/invoke.ts";
 import type { CheckResult } from "../../core/types.ts";
 import type { Sep41Context } from "../context.ts";
 import { submitCheckWrite } from "../write.ts";
-import { assertDeltas, writeEvidence } from "./delta.ts";
+import { assertDeltas, partialObservations, writeEvidence } from "./delta.ts";
 import { assessNativeTransfer } from "./native-xlm.ts";
-import { type QuantityRead, readBalance } from "./quantity.ts";
+import { readBalance, readErrors, settleRead } from "./quantity.ts";
 import {
 	type CheckMeta,
 	classifyStanding,
@@ -77,8 +76,12 @@ export const transferCheck = {
 			);
 		}
 
-		const ownerRead = await readBalance(ctx, owner.address);
-		const spenderRead = await readBalance(ctx, spender.address);
+		// Each read settles on its own: a throw on one side must not discard a
+		// defect the other side already returned.
+		const ownerSettled = await settleRead(readBalance(ctx, owner.address));
+		const spenderSettled = await settleRead(readBalance(ctx, spender.address));
+		const ownerRead = ownerSettled.read;
+		const spenderRead = spenderSettled.read;
 		// Look for a defective balance on either side before handling missing answers.
 		for (const read of [ownerRead, spenderRead]) {
 			if (read.kind === "defect") {
@@ -93,8 +96,11 @@ export const transferCheck = {
 			}
 		}
 		if (ownerRead.kind !== "value" || spenderRead.kind !== "value") {
+			const details = [ownerRead, spenderRead]
+				.flatMap((read) => (read.kind === "value" ? [] : [read.detail]))
+				.join("; ");
 			return unverifiable(
-				"balances unreadable; cannot establish a before state to compare against",
+				`balances unreadable; cannot establish a before state to compare against (${details})`,
 				elapsed(),
 			);
 		}
@@ -200,71 +206,56 @@ export const transferCheck = {
 			);
 		}
 
-		// Preserve the settled hash when a later balance read fails.
+		// Preserve the settled hash when a later balance read fails, and keep
+		// whatever the other read answered: a throw is one unreadable
+		// observation, not a reason to drop the rest.
 		const before = { holder: beforeOwner, recipient: beforeSpender };
-		let afterOwner: QuantityRead | null = null;
-		let afterSpender: QuantityRead | null = null;
-		try {
-			afterOwner = await readBalance(ctx, owner.address);
-			afterSpender = await readBalance(ctx, spender.address);
-		} catch (error) {
+		const afterOwnerSettled = await settleRead(readBalance(ctx, owner.address));
+		const afterSpenderSettled = await settleRead(
+			readBalance(ctx, spender.address),
+		);
+		const afterOwner = afterOwnerSettled.read;
+		const afterSpender = afterSpenderSettled.read;
+		const afterError = readErrors([afterOwnerSettled, afterSpenderSettled]);
+		const defect = [afterOwner, afterSpender].find(
+			(read) => read.kind === "defect",
+		);
+		if (defect?.kind === "defect") {
+			const defectError = [defect.error, afterError]
+				.filter((text): text is string => text !== undefined && text !== "")
+				.join("; ");
 			return {
 				...transferMeta,
-				status: "UNVERIFIABLE",
+				status: "FAIL",
 				expected: EXPECTED,
-				actual: "transfer applied, but reading the balances afterwards failed",
+				actual: `transfer applied, then ${defect.detail}`,
 				evidence: {
 					...writeEvidence(submitted, before),
-					error: errorText(error),
+					...(defectError === "" ? {} : { error: defectError }),
 				},
 				durationMs: elapsed(),
 			};
 		}
-		if (afterOwner?.kind !== "value" || afterSpender?.kind !== "value") {
-			const reason =
-				afterOwner?.kind === "defect"
-					? afterOwner
-					: afterSpender?.kind === "defect"
-						? afterSpender
-						: null;
-			return {
-				...transferMeta,
-				status: reason === null ? "UNVERIFIABLE" : "FAIL",
-				expected: EXPECTED,
-				actual:
-					reason === null
-						? "transfer applied but balances were unreadable afterwards"
-						: `transfer applied, then ${reason.detail}`,
-				evidence: {
-					...writeEvidence(submitted, before),
-					...(reason === null || reason.error === ""
-						? {}
-						: { error: reason.error }),
-				},
-				durationMs: elapsed(),
-			};
-		}
-		const after = {
-			holder: afterOwner.amount,
-			recipient: afterSpender.amount,
-		};
+		// Values are judged before missing answers: a proven mismatch is a
+		// FAIL even when the other balance timed out.
+		const partial = partialObservations([
+			{ label: "holder", before: beforeOwner, after: afterOwner },
+			{ label: "recipient", before: beforeSpender, after: afterSpender },
+		]);
 		return assertDeltas(
 			transferMeta,
 			EXPECTED,
-			[
-				{ label: "holder", before: beforeOwner, after: afterOwner.amount },
-				{
-					label: "recipient",
-					before: beforeSpender,
-					after: afterSpender.amount,
-				},
-			],
+			partial.observations,
 			[
 				{ label: "holder", delta: -TRANSFER_AMOUNT },
 				{ label: "recipient", delta: TRANSFER_AMOUNT },
 			],
-			writeEvidence(submitted, before, after),
+			{
+				...writeEvidence(submitted, before, partial.after),
+				...(afterError === undefined ? {} : { error: afterError }),
+			},
 			elapsed(),
+			partial.missing,
 		);
 	},
 };
