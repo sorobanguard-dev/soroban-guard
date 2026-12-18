@@ -1,6 +1,7 @@
 import { type Keypair, Networks, type rpc } from "@stellar/stellar-sdk";
 import { KeypairSigner } from "@stellar/stellar-sdk/contract";
 import {
+	inspectContract,
 	publicRpcUrl,
 	renderJsonReport,
 	renderMarkdownReport,
@@ -27,12 +28,22 @@ export async function runLibraryExample(
 	// library-example:start
 	const passphrase = Networks.TESTNET;
 
+	// Inspect the contract before the run so the suite knows which members it
+	// declares. A WASM contract's spec lets checks report NOT_IMPLEMENTED
+	// instead of probing blindly; a missing contract stops the run before any
+	// call is made. `inspectContract` is exported from the package entry point.
+	const inspected = await inspectContract(server, contractId);
+	if (inspected.kind === "missing") {
+		throw new Error(`no contract found at ${contractId}`);
+	}
+	const specFunctions = inspected.kind === "wasm" ? inspected.functions : null;
+
 	const ctx: Sep41Context = {
 		server,
 		contractId,
 		source: await server.getAccount(owner.publicKey()),
 		networkPassphrase: passphrase,
-		specFunctions: null,
+		specFunctions,
 		establishedAllowances: new Set(),
 		soundness: {},
 		parties: {

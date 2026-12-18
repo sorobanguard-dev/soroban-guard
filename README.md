@@ -17,7 +17,7 @@
 
 ![A signed soroban-guard run on Stellar Testnet: 16 of 16 checks passed, exit 0](docs/readme/hero.svg)
 
-Give it the contract ID of a [SEP-41](https://github.com/stellar/stellar-protocol/blob/master/ecosystem/sep-0041.md) token. It calls the token on Testnet by default. With signing keys it sends transactions and reads the balances and allowances before and after each one. The report lists which parts of SEP-41 held, with the transaction hash of each write a check records, and its ledger where the report has one.
+Give it the contract ID of a [SEP-41](https://github.com/stellar/stellar-protocol/blob/master/ecosystem/sep-0041.md) token. It calls the token on Testnet by default. With signing keys it sends transactions and reads the state it needs before and after each one. The report lists which parts of SEP-41 held, with the transaction hash of each write a check records, and its ledger where the report has one.
 
 ## Transactions in the run above
 
@@ -107,7 +107,7 @@ Progress goes to stderr, so the file gets only the report. The JSON format is in
 | ---- | ------- |
 | `0`  | every required member assessed and conformant |
 | `1`  | a verified violation, or a required member the contract does not implement |
-| `2`  | unknown: the run failed, or some checks went unassessed |
+| `2`  | evidence incomplete: the run failed, or some checks went unassessed |
 
 ## What it doesn't check
 

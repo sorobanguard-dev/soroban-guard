@@ -148,7 +148,6 @@ jobs:
               "https://registry.npmjs.org/soroban-guard/$VERSION"
           }
           status=$(registry_status)
-          published_by_this_run=0
           if [ "$status" = 404 ]; then
             npm_version=$(npm --version)
             if ! [[ "$npm_version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] ||
@@ -158,7 +157,6 @@ jobs:
             fi
             echo "Publishing with npm $npm_version."
             npm publish "$tarball" --ignore-scripts --access public
-            published_by_this_run=1
 
             deadline=$((SECONDS + 180))
             delay=2
@@ -186,11 +184,7 @@ jobs:
           fi
           published=$(node -p "require('./npm-release.json').dist.integrity")
           if [ "$published" != "$EXPECTED_INTEGRITY" ]; then
-            if [ "$published_by_this_run" = 1 ]; then
-              echo "::error::The registry version differs from the tested tarball. Check the original publish before releasing on GitHub."
-            else
-              echo "::error::A rerun repacked the tarball, and the registry version differs from the newly packed tarball. The version on npm comes from the earlier publish."
-            fi
+            echo "::error::The registry version differs from the tested tarball."
             exit 1
           fi
 

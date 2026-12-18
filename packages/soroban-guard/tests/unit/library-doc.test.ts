@@ -1,7 +1,8 @@
 import { readFileSync } from "node:fs";
 import { Account, Address, Keypair, xdr } from "@stellar/stellar-sdk";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { RPC_TIMEOUT_MS } from "../../src/core/invoke.ts";
+import * as spec from "../../src/core/spec.ts";
 import { okResponse, sequencedServer, stubSubmit } from "./fixtures.ts";
 import { runLibraryExample } from "./library-example.ts";
 
@@ -22,6 +23,7 @@ let stub: ReturnType<typeof stubSubmit> | undefined;
 afterEach(() => {
 	stub?.mockRestore();
 	stub = undefined;
+	vi.restoreAllMocks();
 });
 
 describe("running the suite from code", () => {
@@ -59,6 +61,9 @@ describe("running the suite from code", () => {
 		const contractId = Address.contract(new Uint8Array(32)).toString();
 		Object.assign(server, {
 			getAccount: async () => new Account(owner.publicKey(), "1"),
+			getContractInstance: async () => ({
+				executable: xdr.ContractExecutable.contractExecutableStellarAsset(),
+			}),
 		});
 
 		const { results, json, markdown, text } = await runLibraryExample(
@@ -81,6 +86,80 @@ describe("running the suite from code", () => {
 		expect(parsed.results).toHaveLength(16);
 		expect(markdown).toContain("# SEP-41 Conformance Report");
 		expect(text).toContain(contractId);
+	});
+
+	it("stops before any call when the contract is missing", async () => {
+		const submit = stubSubmit({
+			kind: "timeout",
+			txHash: "af".repeat(32),
+		});
+		const server = sequencedServer([]);
+		const owner = Keypair.random();
+		const spender = Keypair.random();
+		const contractId = Address.contract(new Uint8Array(32)).toString();
+		Object.assign(server, {
+			getAccount: async () => new Account(owner.publicKey(), "1"),
+			getContractInstance: async () => {
+				throw Object.assign(new Error("not found"), { code: 404 });
+			},
+		});
+
+		await expect(
+			runLibraryExample(
+				server,
+				owner,
+				spender,
+				contractId,
+				"https://soroban-testnet.stellar.org",
+			),
+		).rejects.toThrow(`no contract found at ${contractId}`);
+		expect(submit).not.toHaveBeenCalled();
+	});
+
+	it("passes a partial WASM spec so undeclared members report NOT_IMPLEMENTED", async () => {
+		const submit = stubSubmit({
+			kind: "timeout",
+			txHash: "af".repeat(32),
+		});
+		const server = sequencedServer([
+			okResponse(xdr.ScVal.scvU32(7)),
+			okResponse(20n),
+			okResponse(0n),
+			okResponse("Example"),
+			okResponse("EX"),
+			okResponse(0n),
+			okResponse(20n),
+			okResponse(0n),
+		]);
+		const owner = Keypair.random();
+		const spender = Keypair.random();
+		const contractId = Address.contract(new Uint8Array(32)).toString();
+		Object.assign(server, {
+			getAccount: async () => new Account(owner.publicKey(), "1"),
+		});
+
+		// inspectContract is mocked to return a partial spec listing only
+		// `decimals`, so `balance` is NOT_IMPLEMENTED without a call.
+		vi.spyOn(spec, "inspectContract").mockResolvedValue({
+			kind: "wasm",
+			functions: ["decimals"],
+		});
+
+		const { results } = await runLibraryExample(
+			server,
+			owner,
+			spender,
+			contractId,
+			"https://soroban-testnet.stellar.org",
+		);
+
+		expect(results).toHaveLength(16);
+		expect(results[0]?.id).toBe("sep41-decimals");
+		// balance is not declared in the partial spec: NOT_IMPLEMENTED.
+		expect(results.find((r) => r.id === "sep41-balance")?.status).toBe(
+			"NOT_IMPLEMENTED",
+		);
+		expect(submit).not.toHaveBeenCalled();
 	});
 
 	it("matches the example block in library.md, apart from its setup lines", () => {

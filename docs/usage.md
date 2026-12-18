@@ -51,7 +51,7 @@ node packages/soroban-guard/src/cli.ts <contract-id>
 
 | Variable | What it does |
 | --- | --- |
-| `OWNER_SECRET` | Holder signing key. Without it, writes report UNVERIFIABLE. |
+| `OWNER_SECRET` | Holder signing key. Without either signing key, writes report UNVERIFIABLE. |
 | `OWNER_ADDRESS` | Holder address when no secret is set. |
 | `SPENDER_SECRET` | Spender signing key for the delegated checks. |
 | `SPENDER_ADDRESS` | Spender address when no secret is set. |
@@ -59,7 +59,10 @@ node packages/soroban-guard/src/cli.ts <contract-id>
 | `NETWORK_PASSPHRASE` | Network passphrase when `--passphrase` is omitted. |
 
 Keep secrets in the environment, never in arguments: arguments show up in
-the process list and shell history. The same goes for an RPC URL that
+the process list and shell history. Unset both `OWNER_SECRET` and
+`SPENDER_SECRET` to disable signed checks; either one alone can still reach
+a write (a spender-only run attempts the refusal checks). The demo faucet
+is a signed claim of its own and is not governed by those variables. The same goes for an RPC URL that
 carries an API key, so pass that one through `SOROBAN_RPC_URL`.
 
 ## Read-only runs
@@ -162,9 +165,12 @@ OWNER_SECRET=$owner SPENDER_SECRET=$spender npx soroban-guard <contract-id> \
 
 Each secret settles its own address, so `*_ADDRESS` is redundant alongside
 it — supply both only if you want the mismatch checked. Each transfer and
-burn acts on **1 unit**, the smallest amount that proves movement, and
-each write a check records comes with its before/after quantities,
-transaction hash and ledger.
+burn acts on **1 unit**, the smallest amount that proves movement. A write
+records its before/after quantities, transaction hash and ledger when
+those reads succeeded; a check that could not read them keeps the hash it
+has. The text report prints evidence for non-PASS rows only, so a PASS's
+receipts are in the JSON and Markdown reports. A confirmation that was
+refused can carry its simulation ledger without a transaction hash.
 
 Run one signed suite at a time per set of accounts. Concurrent runs can
 compete for transaction sequence numbers and change the balances or
@@ -173,11 +179,16 @@ funded holder and spender for each run.
 
 Use a spender that holds no allowance. `transfer_from-unauthorized` needs
 that absence as its premise: with an allowance in place it has nothing to
-violate, so it reports UNVERIFIABLE rather than guess. A complete run
-leaves the allowance at 0 (`burn_from` spends the last unit, and the
-short grant from `transfer_from-expired` has lapsed), so the same pair can
-run again. Only a run that stopped partway can leave an allowance behind. A fresh
-spender restores full coverage. A fresh spender needs the same setup as
+violate, so it reports UNVERIFIABLE rather than guess. A complete run with
+a keyed spender usually leaves the allowance at 0 (`burn_from` spends the
+last unit, and the short grant from `transfer_from-expired` has lapsed), so
+the same pair can run again. It can still leave a grant behind: when the
+spender cannot sign — a counterparty address the page or CLI cannot sign
+for — `approve` still sets 2 units, and nothing later consumes or expires
+them. Check the pair's allowance and revoke it by approving 0 as the
+holder, before reusing the accounts. A run that stopped
+partway can leave one too. A fresh spender restores full coverage. A fresh
+spender needs the same setup as
 any other: funding, a trustline if the token is a classic Stellar asset,
 and its signing key in
 `SPENDER_SECRET` — otherwise the checks report UNVERIFIABLE for the lack
@@ -226,12 +237,17 @@ it can spend, which adds about half a minute to a keyed run.
 | ---- | ------- |
 | `0`  | every required member assessed and conformant |
 | `1`  | a verified violation, or a required member the contract does not implement |
-| `2`  | unknown — the run failed, or members went unassessed |
+| `2`  | evidence incomplete: the run failed, or at least one member went unassessed |
 
 `0` requires a conclusive run, which typically needs both keys and a holder
 with enough of the token. A verified violation takes precedence over
 unassessed checks and returns `1`. A run with unassessed checks and no
-verified violation returns `2`.
+verified violation returns `2` — including fifteen passes and one
+inconclusive check, which is not a failure of the contract.
+
+A write held back because an earlier transaction's outcome is unknown is
+`SKIPPED` with that transaction's hash in its evidence. The check that sent
+it reports `UNVERIFIABLE` with the same hash, since it may still apply.
 
 ## Browser checker
 
@@ -243,8 +259,8 @@ the same sixteen checks in the browser with your
 [Varial wallet](https://varialwallet.com/) (formerly Freighter) on Testnet.
 Paste a contract ID and approve the transaction prompts in Varial to get
 the same verdicts as the CLI, with live progress,
-an explorer link for each transaction a check records, and CHECKS.md / JSON
-export.
+an explorer link for each transaction a check records (its measured write,
+a setup approval, a confirmation), and CHECKS.md / JSON export.
 
 There is no backend. The page talks to Soroban RPC directly. Your wallet signs
 inside the extension, so your secret key never reaches the page; the temporary
@@ -355,14 +371,17 @@ is a violation of the clause as written, not a variation the tool tolerates.
   they can judge the movement separately from network fees. Incomplete
   metadata leaves the balance assertion UNVERIFIABLE unless the available
   evidence already proves a wrong delta.
-* SAC specifics the checks actually observe: `balance` and `allowance`
-  against an address with no trustline trap with "trustline entry is
-  missing", which is reported UNVERIFIABLE — no standing to ask — rather
-  than FAIL. The issuer's own balance reads `i64::MAX` (issuers mint on
-  payout), so it cannot anchor a balance assertion. `transfer` refuses to
-  judge any run the issuer takes part in — sending from one mints and
-  sending to one burns, so neither side's delta means what it appears to —
-  and reports UNVERIFIABLE before spending a ledger close.
+* SAC specifics the checks actually observe: `balance` against an address
+  with no trustline traps with "trustline entry is missing", which is
+  reported UNVERIFIABLE — no standing to ask — rather than FAIL. `allowance`
+  is different: it lives in temporary storage and reads 0 for a missing or
+  expired entry without a trustline lookup, so a zero allowance is not
+  evidence of a missing trustline or of an RPC fault. The issuer's own
+  balance reads `i64::MAX` (issuers mint on payout), so it cannot anchor a
+  balance assertion. `transfer` refuses to judge any run the issuer takes
+  part in — sending from one mints and sending to one burns, so neither
+  side's delta means what it appears to — and reports UNVERIFIABLE before
+  spending a ledger close.
 * Events are not observed. The writes land and their deltas are asserted,
   but no check reads the topics a contract emits — so a token that moves
   balances correctly while emitting wrong or missing `transfer` events

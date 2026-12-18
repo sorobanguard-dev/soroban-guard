@@ -13,6 +13,7 @@ Testnet accounts.
 import { Keypair, Networks, rpc } from "@stellar/stellar-sdk";
 import { KeypairSigner } from "@stellar/stellar-sdk/contract";
 import {
+	inspectContract,
 	publicRpcUrl,
 	renderJsonReport,
 	renderMarkdownReport,
@@ -30,12 +31,22 @@ const spender = Keypair.fromSecret("S... spender secret key");
 const contractId = "C... contract id";
 const passphrase = Networks.TESTNET;
 
+// Inspect the contract before the run so the suite knows which members it
+// declares. A WASM contract's spec lets checks report NOT_IMPLEMENTED
+// instead of probing blindly; a missing contract stops the run before any
+// call is made. `inspectContract` is exported from the package entry point.
+const inspected = await inspectContract(server, contractId);
+if (inspected.kind === "missing") {
+	throw new Error(`no contract found at ${contractId}`);
+}
+const specFunctions = inspected.kind === "wasm" ? inspected.functions : null;
+
 const ctx: Sep41Context = {
 	server,
 	contractId,
 	source: await server.getAccount(owner.publicKey()),
 	networkPassphrase: passphrase,
-	specFunctions: null,
+	specFunctions,
 	establishedAllowances: new Set(),
 	soundness: {},
 	parties: {
@@ -101,7 +112,12 @@ party.
 `specFunctions` holds the function names a WASM token declares, or
 `null` when the list is unknown, as with a Stellar Asset Contract.
 Checks for members outside a known list report NOT_IMPLEMENTED without
-a call.
+a call. A check that needs another member to establish its premise
+reports UNVERIFIABLE when the spec does not declare it, rather than
+calling it blind and blaming the member under test for the trap. Pass
+whatever `inspectContract` returned: `null` for a Stellar
+Asset Contract (it has no spec), and the declared function list for a
+WASM token so checks never probe members it does not declare.
 
 Start each run with an empty `establishedAllowances` set and an empty
 `soundness` object. The suite records the allowances it establishes
@@ -116,11 +132,19 @@ and the types their signatures name. Helpers that settle a sent
 transaction (`sendAndFollow`, `lookupOutcome`, `mayHaveExpired`) stay
 internal and are absent from the entry point.
 
+The library performs no network consent gate. `--allow-non-testnet-write`
+is a CLI check, so a caller that assembles its own context decides which
+network it writes to.
+
 The library path has no network gate. The caller picks the endpoint,
 the passphrase and the accounts. A signer carries the passphrase it
 signs for, and the RPC endpoint must serve that network. Funding,
 trustlines and account creation stay with the caller, as in
-[Checking writes](usage.md#checking-writes).
+[Checking writes](usage.md#checking-writes). Unlike the CLI, the
+library has no consent gate: the caller decides what to sign and what
+network to send to. Library callers must redact secret keys and any
+RPC URL before publishing output — the renderers do not do it for
+them — and have no network-safety gate of their own.
 
 The unit test `library-doc.test.ts` runs this example against a stub
 server and compares the block above with the tested file line by line,

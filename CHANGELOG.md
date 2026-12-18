@@ -15,21 +15,23 @@ log, not here.
 
 ## [Unreleased]
 
+### Added
+
+- `docs/library.md` shows how to run the suite from code: inspect the
+  contract first, stop when it is missing, pass the discovered functions,
+  and redact output before publishing it. A library caller has no
+  network-safety gate of its own, unlike the CLI.
+
+### Changed
+
+- The npm package's README links and images point at the release tag it
+  was built from.
+
 ### Fixed
 
-- The counterparty field sits under Advanced. Connect links a missing
-  wallet to its install page, as the initial detection does.
-- The quickstart links signed Testnet reports. `docs/usage.md` documents
-  read-only runs on Mainnet with funded public accounts.
-- When only the interface checks reached a verdict, the report says token
-  behavior is unverified.
-- `--help` and `--version` print their text and exit 0.
-- A read-only run asks a faucet for an account only where the CLI may
-  write: on Testnet, Futurenet or standalone, or on another network with
-  `--allow-non-testnet-write`. It also refuses a known public RPC endpoint
-  that serves a different network.
-- A negative-transfer finding reports the balance change and what that
-  change is consistent with.
+- The 0.5.3 note on faucet requests did not say that a read-only run
+  still runs its reads on a known public RPC endpoint that serves a
+  different network. Only signing and faucet funding are refused there.
 
 ## [0.5.3] — 2026-12-11
 

@@ -9,9 +9,12 @@ browser checker at [sorobanguard.com/run](https://sorobanguard.com/run)
 (the `@soroban-guard/web` package in this repository).
 
 **Rules for operators:** Testnet by default. Mainnet reads are supported.
-Mainnet writes are possible only with `--allow-non-testnet-write`; they are
-unsupported and at your own risk. Keep Mainnet keys out of `.env` and out of
-the browser checker.
+In the CLI, Mainnet writes are possible only with
+`--allow-non-testnet-write`; they are unsupported and at your own risk.
+Keep Mainnet keys out of `.env` and out of the browser checker. That
+override is the CLI's gate: the library performs no network check of its
+own, so a caller assembling a context is responsible for the network its
+server points at (see `docs/library.md`).
 
 ## Supported versions
 

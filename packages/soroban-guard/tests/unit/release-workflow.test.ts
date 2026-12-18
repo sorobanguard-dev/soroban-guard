@@ -204,10 +204,13 @@ describe.skipIf(process.platform === "win32")(
 			expect(result.uploads).toBe("");
 		});
 
-		it("says a rerun repacked the tarball when the registry version was already there", () => {
+		it("reports only the integrity mismatch when the registry version was already there", () => {
 			const result = publish({ replies: ["200"], registryMatches: false });
 			expect(result.status, result.output).toBe(1);
-			expect(result.output).toContain("rerun repacked the tarball");
+			expect(result.output).toContain(
+				"The registry version differs from the tested tarball.",
+			);
+			expect(result.output).not.toMatch(/rerun|repacked/);
 			expect(result.uploads).toBe("");
 		});
 
