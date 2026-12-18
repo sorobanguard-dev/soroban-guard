@@ -184,8 +184,9 @@ a keyed spender usually leaves the allowance at 0 (`burn_from` spends the
 last unit, and the short grant from `transfer_from-expired` has lapsed), so
 the same pair can run again. It can still leave a grant behind: when the
 spender cannot sign — a counterparty address the page or CLI cannot sign
-for — `approve` still sets 2 units, and nothing later consumes or expires
-them. Check the pair's allowance and revoke it by approving 0 as the
+for — `approve` still sets 2 units, and nothing later in the run consumes
+them. The grant lasts until it expires, 17,280 ledgers (roughly a day)
+after the approval. Check the pair's allowance and revoke it by approving 0 as the
 holder, before reusing the accounts. A run that stopped
 partway can leave one too. A fresh spender restores full coverage. A fresh
 spender needs the same setup as

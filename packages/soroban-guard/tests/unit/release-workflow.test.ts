@@ -227,6 +227,38 @@ describe.skipIf(process.platform === "win32")(
 			expect(packageJob).toContain("pnpm --filter @soroban-guard/web build");
 		});
 
+		// A failed-job retry reruns only publish, which still reads the
+		// package job's outputs from the attempt that tested the tarball. So
+		// publish must fetch that upload by its id and check the digest the
+		// same attempt recorded: an artifact chosen by name could be another
+		// attempt's bytes.
+		it("publishes the artifact the package job uploaded, selected by id", () => {
+			const [packageJob = "", publishJob = ""] = workflow.split("\n  publish:");
+			expect(packageJob).toContain(
+				"artifact-id: ${{ steps.upload.outputs.artifact-id }}",
+			);
+			expect(packageJob).toContain(
+				"integrity: ${{ steps.pack.outputs.integrity }}",
+			);
+			const upload = packageJob.slice(
+				packageJob.indexOf("actions/upload-artifact@"),
+			);
+			expect(upload).toMatch(/\n\s+id: upload\n/);
+			expect(upload).toContain("${{ github.run_attempt }}");
+
+			const download = publishJob.slice(
+				publishJob.indexOf("actions/download-artifact@"),
+				publishJob.indexOf("- name: Publish the tested tarball"),
+			);
+			expect(download).toContain(
+				"artifact-ids: ${{ needs.package.outputs.artifact-id }}",
+			);
+			expect(download).not.toMatch(/^\s+name:/m);
+			expect(publishStep).toContain(
+				"EXPECTED_INTEGRITY: ${{ needs.package.outputs.integrity }}",
+			);
+		});
+
 		it("fails on an initial server error instead of retrying", () => {
 			const result = publish({ replies: ["500"] });
 			expect(result.status).toBe(1);

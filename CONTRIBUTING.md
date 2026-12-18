@@ -189,15 +189,19 @@ Before completing a release by hand, verify all three conditions:
 - The tag `vX.Y.Z` points to the release commit on `main`:
   `git rev-parse vX.Y.Z^{commit}` matches that commit.
 - The commit is the one that passed CI and the signed Testnet runs.
-- `npm view soroban-guard@X.Y.Z dist.integrity` equals the `sha512-`
+- `npm view soroban-guard@X.Y.Z dist.integrity`, run outside the
+  repository, equals the `sha512-`
   digest in the package job's summary from the run that published the
   version, not from the rerun.
 
 If the tag, the commit, or the tested digest differs, or any of the three
 cannot be established, keep the GitHub release unpublished and
-investigate. If all three match, finish the GitHub release by hand:
+investigate. If all three match, finish the GitHub release by hand. Run
+the `npm` commands outside this repository: its `devEngines` field names
+pnpm, so npm refuses to run in the workspace with `EBADDEVENGINES`.
 
 ```sh
+cd "$(mktemp -d)"
 npm view soroban-guard@X.Y.Z dist.integrity
 npx --yes soroban-guard@X.Y.Z --version
 gh release edit vX.Y.Z --draft=false --repo sorobanguard-dev/soroban-guard

@@ -132,19 +132,14 @@ and the types their signatures name. Helpers that settle a sent
 transaction (`sendAndFollow`, `lookupOutcome`, `mayHaveExpired`) stay
 internal and are absent from the entry point.
 
-The library performs no network consent gate. `--allow-non-testnet-write`
-is a CLI check, so a caller that assembles its own context decides which
-network it writes to.
-
-The library path has no network gate. The caller picks the endpoint,
-the passphrase and the accounts. A signer carries the passphrase it
-signs for, and the RPC endpoint must serve that network. Funding,
-trustlines and account creation stay with the caller, as in
-[Checking writes](usage.md#checking-writes). Unlike the CLI, the
-library has no consent gate: the caller decides what to sign and what
-network to send to. Library callers must redact secret keys and any
-RPC URL before publishing output — the renderers do not do it for
-them — and have no network-safety gate of their own.
+The library has no network or consent gate: `--allow-non-testnet-write`
+is a CLI check. The caller picks the endpoint, the passphrase and the
+accounts, and decides what to sign and which network to send to. A
+signer carries the passphrase it signs for, and the RPC endpoint must
+serve that network. Funding, trustlines and account creation stay with
+the caller, as in [Checking writes](usage.md#checking-writes). Library
+callers must redact secret keys and any RPC URL before publishing
+output — the renderers do not do it for them.
 
 The unit test `library-doc.test.ts` runs this example against a stub
 server and compares the block above with the tested file line by line,
