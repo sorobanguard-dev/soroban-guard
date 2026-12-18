@@ -317,6 +317,16 @@ const once = (text: string, part: string): number =>
 	text.split(part).length - 1;
 
 describe("unauthorizedTransferFromCheck with a thrown balance read", () => {
+	it("keeps the error when the recipient's read throws", async () => {
+		const result = await unauthorizedTransferFromCheck.run(
+			ctxWith(throwingAt([okResponse(0n), okResponse(100n)], 3)),
+		);
+		expect(result.status).toBe("UNVERIFIABLE");
+		expect(result.actual).toContain("recipient balance unreadable");
+		expect(once(result.actual, "ECONNREFUSED")).toBe(1);
+		expect(result.evidence.error).toContain("ECONNREFUSED");
+	});
+
 	it("names the error once when the holder's read throws", async () => {
 		const result = await unauthorizedTransferFromCheck.run(
 			ctxWith(throwingAt([okResponse(0n), okResponse(5n)], 2)),

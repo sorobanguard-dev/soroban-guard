@@ -191,6 +191,7 @@ export const unauthorizedTransferFromCheck = {
 			return unverifiable(
 				`recipient balance unreadable (${recipient.detail}); cannot establish that neither party is the asset issuer`,
 				elapsed(),
+				thrown === undefined ? {} : { error: thrown },
 			);
 		}
 		if (
