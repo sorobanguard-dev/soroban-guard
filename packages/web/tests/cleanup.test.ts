@@ -365,6 +365,9 @@ describe("runChecks cleanup", () => {
 	// that ledger on.
 	it("sends again after the history shows the send-back failed under any code", async () => {
 		const hash = "ef".repeat(32);
+		// Every read answers from the ledger the failure was recorded in: a
+		// read is a ledger the cleanup has seen, and later reads keep to it.
+		vi.mocked(simulateRead).mockResolvedValue({ latestLedger: 130 } as never);
 		reads(5n, 0n, 5n, 0n, 0n, 5n);
 		vi.mocked(submitWrite)
 			.mockResolvedValueOnce({ kind: "timeout", txHash: hash, window: WINDOW })
@@ -704,6 +707,9 @@ describe("runChecks cleanup", () => {
 			status: rpc.Api.GetTransactionStatus.SUCCESS,
 			ledger: 777,
 		} as rpc.Api.GetTransactionResponse);
+		// Answers from the settlement ledger itself, so the floor the reads
+		// pass on is that ledger and no later one.
+		vi.mocked(simulateRead).mockResolvedValue({ latestLedger: 777 } as never);
 		reads(5n, 0n, 0n, 5n);
 		vi.mocked(submitWrite).mockResolvedValue(applied);
 
@@ -1077,6 +1083,84 @@ describe("runChecks cleanup", () => {
 		});
 	});
 
+	// A verification that reads more than the last remainder does not raise
+	// the cap: the next attempts send nothing rather than the higher amount.
+	it("keeps the remainder cap when a verification reads a higher balance", async () => {
+		reads(5n, 0n, 2n, 3n, 2n, 3n, 4n, 3n, 4n, 3n, 4n, 3n);
+		vi.mocked(submitWrite).mockResolvedValue(applied);
+
+		const outcome = await runChecks(REQUEST);
+		const first = outcome.cleanup;
+		if (first === undefined || !("failed" in first) || !first.retry) {
+			throw new Error(`expected a retryable cleanup, got ${String(first)}`);
+		}
+		const second = await first.retry();
+		if (!("failed" in second) || !second.retry) {
+			throw new Error(`expected a retryable cleanup, got ${String(second)}`);
+		}
+		const third = await second.retry();
+
+		const sent = vi
+			.mocked(submitWrite)
+			.mock.calls.map((call) => call[1].args?.[2]);
+		expect(sent).toEqual([amountArg(5n), amountArg(2n)]);
+		expect(second).toMatchObject({
+			failed: expect.stringContaining("more than the 2 units"),
+		});
+		expect(third).toMatchObject({
+			failed: expect.stringContaining("more than the 2 units"),
+			retry: expect.any(Function),
+		});
+	});
+
+	// The cap starts at the amount the first attempt tried to send, so a
+	// refused transfer followed by a rising balance sends nothing more.
+	it("caps a retry at the amount first attempted when that transfer was refused", async () => {
+		reads(5n, 0n, 7n, 0n);
+		vi.mocked(submitWrite)
+			.mockResolvedValueOnce(rejected as never)
+			.mockResolvedValue(applied);
+
+		const outcome = await runChecks(REQUEST);
+		const cleanup = outcome.cleanup;
+		if (cleanup === undefined || !("failed" in cleanup) || !cleanup.retry) {
+			throw new Error(`expected a retryable cleanup, got ${String(cleanup)}`);
+		}
+		const retried = await cleanup.retry();
+
+		expect(submitWrite).toHaveBeenCalledOnce();
+		expect(retried).toMatchObject({
+			failed: expect.stringContaining("more than the 5 units"),
+			retry: expect.any(Function),
+		});
+	});
+
+	// The temporary account's reading counts even when the wallet's read
+	// beside it fails: its lower balance and later ledger still bind.
+	it("keeps a remainder read beside a failed wallet read", async () => {
+		reads(5n, 0n, 2n, 5n, 0n, 5n, 0n);
+		vi.mocked(simulateRead)
+			.mockResolvedValueOnce({ latestLedger: 10 } as never)
+			.mockResolvedValueOnce({ latestLedger: 10 } as never)
+			.mockResolvedValueOnce({ latestLedger: 15 } as never)
+			.mockRejectedValueOnce(new Error("Request timed out"))
+			.mockResolvedValueOnce({ latestLedger: 11 } as never)
+			.mockResolvedValueOnce({ latestLedger: 11 } as never);
+		vi.mocked(submitWrite).mockResolvedValue(applied);
+
+		const outcome = await runChecks(REQUEST);
+		const first = outcome.cleanup;
+		if (first === undefined || !("failed" in first) || !first.retry) {
+			throw new Error(`expected a retryable cleanup, got ${String(first)}`);
+		}
+		const second = await first.retry();
+		if ("failed" in second && second.retry) {
+			await second.retry();
+		}
+
+		expect(submitWrite).toHaveBeenCalledOnce();
+	});
+
 	// The cleanup owes the wallet what the temporary account held when it
 	// began, however many attempts it takes: a retry that moves its own
 	// share must not hide units an earlier attempt lost.
@@ -1105,9 +1189,15 @@ describe("runChecks cleanup", () => {
 
 		expect(outcome.cleanup).toEqual({
 			returned: 5n,
-			discrepancy: expect.stringContaining("rose by 8"),
+			discrepancy: expect.stringContaining("rose by 8, 3 more than"),
 			settledThrough: 1,
 		});
+		// The page measured the difference; it did not see where it came from.
+		expect(
+			outcome.cleanup && "discrepancy" in outcome.cleanup
+				? outcome.cleanup.discrepancy
+				: "",
+		).toContain("cannot tell where the difference came from");
 	});
 
 	// The page holds a balance to the suite's rules: a u64 zero is not an

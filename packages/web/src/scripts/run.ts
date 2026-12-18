@@ -345,11 +345,13 @@ interface CleanupOrigin {
 }
 
 /**
- * The temporary account's balance as last verified after a transfer back,
- * and the ledger it was read at. A retry sends at most this much and reads
- * no state older than this ledger.
+ * The most the cleanup may still send, and the latest ledger it has seen
+ * the temporary account at. Set from the first reading, before anything is
+ * sent, and updated by every later reading of the temporary account,
+ * whether or not the wallet's read beside it succeeded. The amount only
+ * falls and the ledger only rises.
  */
-interface ConfirmedRemainder {
+interface RemainderCap {
 	readonly remaining: bigint;
 	readonly ledger: number;
 }
@@ -357,7 +359,7 @@ interface ConfirmedRemainder {
 type ReturnState = {
 	awaiting?: AwaitingReturn;
 	origin?: CleanupOrigin;
-	confirmed?: ConfirmedRemainder;
+	cap?: RemainderCap;
 };
 
 interface ReturnVerification {
@@ -370,24 +372,51 @@ interface ReturnVerification {
 const units = (amount: bigint): string =>
 	`${amount} unit${amount === 1n ? "" : "s"}`;
 
+/**
+ * Record a reading of the temporary account. A balance above the cap is a
+ * change the page did not make: it never becomes the amount to send, and
+ * the cap it exceeded is returned so the caller can report it. Its ledger
+ * still counts, since a later answer is the only kind a retry may trust.
+ */
+function observeRemainder(
+	state: ReturnState,
+	amount: bigint,
+	ledger: number,
+): bigint | undefined {
+	const cap = state.cap;
+	if (cap === undefined) {
+		state.cap = { remaining: amount, ledger };
+		return undefined;
+	}
+	state.cap = {
+		remaining: amount < cap.remaining ? amount : cap.remaining,
+		ledger: Math.max(cap.ledger, ledger),
+	};
+	return amount > cap.remaining ? cap.remaining : undefined;
+}
+
+/** The temporary account read higher than the cleanup may send. */
+const aboveCap = (held: bigint, cap: bigint): string =>
+	`the temporary account now reads ${units(held)}, more than the ${units(cap)} it held when last read, so nothing more than that will be sent`;
+
 /** The latest ledger a retry may read state from. */
 function readFloor(
 	soundness: Sep41Context["soundness"],
 	state: ReturnState,
 ): number | undefined {
 	const settled = soundness.settledThrough;
-	const confirmed = state.confirmed?.ledger;
-	if (confirmed === undefined) {
+	const observed = state.cap?.ledger;
+	if (observed === undefined) {
 		return settled;
 	}
-	return settled === undefined ? confirmed : Math.max(settled, confirmed);
+	return settled === undefined ? observed : Math.max(settled, observed);
 }
 
 /**
  * Judge an empty temporary account against what the whole cleanup owed:
  * the wallet must have risen by exactly that much since before the first
- * transfer back. Less is a shortfall no retry can recover; more means
- * another transfer reached the wallet while the page was measuring.
+ * transfer back. Less is a shortfall no retry can recover; more is reported
+ * as measured, since the page cannot see where the difference came from.
  */
 function settleEmpty(
 	origin: CleanupOrigin,
@@ -404,7 +433,7 @@ function settleEmpty(
 		return {
 			kind: "done",
 			returned: origin.owed,
-			discrepancy: `your wallet's balance rose by ${credited}, more than the ${units(origin.owed)} sent back, so another transfer reached it during the cleanup`,
+			discrepancy: `your wallet's balance rose by ${credited}, ${credited - origin.owed} more than the ${units(origin.owed)} sent back, and this page cannot tell where the difference came from`,
 		};
 	}
 	return { kind: "done", returned: origin.owed };
@@ -414,7 +443,7 @@ function settleEmpty(
  * Check what actually happened to the units after a send-back settled:
  * the temporary account must be empty and the holder's balance must have
  * risen by what the cleanup owed, at or after the settlement ledger and
- * the last confirmed reading. A missing answer leaves the transfer
+ * the latest reading of the temporary account. A missing answer leaves the transfer
  * unverified without resending anything.
  */
 async function verifyReturn(
@@ -448,12 +477,6 @@ async function verifyReturn(
 			failed: pageText(tempRead.detail),
 		};
 	}
-	if (ownerRead.kind !== "value") {
-		return {
-			kind: "unknown",
-			failed: pageText(ownerRead.detail),
-		};
-	}
 	const remaining = tempRead.amount;
 	if (remaining < 0n) {
 		return {
@@ -461,10 +484,17 @@ async function verifyReturn(
 			failed: `the token reports a balance of ${remaining} for the temporary account`,
 		};
 	}
-	state.confirmed = {
-		remaining,
-		ledger: Math.max(tempRead.ledger, ownerRead.ledger),
-	};
+	const exceeded = observeRemainder(state, remaining, tempRead.ledger);
+	if (exceeded !== undefined) {
+		return { kind: "unknown", failed: aboveCap(remaining, exceeded) };
+	}
+	if (ownerRead.kind !== "value") {
+		return {
+			kind: "unknown",
+			failed: pageText(ownerRead.detail),
+		};
+	}
+	observeRemainder(state, remaining, ownerRead.ledger);
 	if (remaining === 0n) {
 		return settleEmpty(
 			state.origin ?? {
@@ -568,13 +598,14 @@ async function returnUnits(
 				retryable: false,
 			};
 		}
-		// A balance above the confirmed remainder is a change the page did
-		// not make: it is reported, and nothing more is sent than was owed.
-		const confirmed = state.confirmed;
-		if (confirmed !== undefined && held > confirmed.remaining) {
+		// The first reading sets the cap before anything is sent; a later
+		// balance above it is a change the page did not make, reported
+		// rather than sent.
+		const exceeded = observeRemainder(state, held, tempRead.ledger);
+		if (exceeded !== undefined) {
 			return {
 				kind: "failed",
-				failed: `the temporary account now reads ${units(held)}, more than the ${units(confirmed.remaining)} confirmed after the last transfer back, so nothing was sent`,
+				failed: aboveCap(held, exceeded),
 				retryable: true,
 			};
 		}

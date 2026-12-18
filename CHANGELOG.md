@@ -48,12 +48,14 @@ log, not here.
 - After a browser run, the send-back from the temporary second account is
   confirmed by reading both balances. A send-back the token accepted
   without moving the units, or that cannot be verified, keeps the retry.
-  A retry sends at most the remainder last confirmed, ignores balance
-  reads older than that confirmation, and reports a balance that rose
-  instead of sending it. The cleanup is judged against what the temporary
-  account held when it began: when that account is empty but the wallet
-  was credited less over all attempts, the cleanup ends and reports the
-  shortfall, and a credit larger than what was sent back is reported too.
+  No attempt sends more than the temporary account held at its lowest
+  reading, starting from the amount the first transfer back tried to send,
+  and no read older than the latest one seen is trusted, even when the
+  wallet's read beside it failed. A balance that rose is reported instead
+  of sent. The cleanup is judged against what the temporary account held
+  when it began: when that account is empty but the wallet was credited
+  less over all attempts, the cleanup ends and reports the shortfall, and
+  a credit larger than what was sent back is reported as measured.
 - A confirmed reads-only click runs even when the balance request fails,
   and says so when the wallet's balance changed since the prompt.
 - Correcting the counterparty field also clears its error from the status
