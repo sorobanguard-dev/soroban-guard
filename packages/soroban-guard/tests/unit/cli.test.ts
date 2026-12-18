@@ -1,7 +1,12 @@
 import { spawn, spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { Keypair, Networks } from "@stellar/stellar-sdk";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+
+// Every test here waits on child processes, some on seven in a row. The
+// processes' own 60-second limit catches a hang, so vitest's 5-second
+// default would only fail a busy machine's slow but correct run.
+vi.setConfig({ testTimeout: 60_000 });
 
 /** Exercise the CLI in a subprocess with an isolated environment. */
 const CLI = fileURLToPath(new URL("../../src/cli.ts", import.meta.url));
