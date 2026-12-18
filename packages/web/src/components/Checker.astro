@@ -49,12 +49,16 @@ import "../styles/report.css";
 					a token balance.
 				</li>
 				<li>
-					The approve check and the expired-allowance setup overwrite any
-					standing allowance between this wallet and a named counterparty.
+					The approve check overwrites any standing allowance. A named
+					counterparty cannot sign here, so the expiry test cannot run and the
+					counterparty may retain up to 2 units of spending authority for
+					17,280 ledgers. Use a spender you control and check or revoke the
+					grant afterwards.
 				</li>
 				<li>
-					The page creates a temporary spender account whose key lives only
-					in this tab; keep the tab open until the send-back finishes.
+					A signed run with the counterparty field empty creates a temporary
+					spender account whose key lives only in this tab; keep the tab open
+					until the send-back finishes.
 				</li>
 			</ul>
 		</div>

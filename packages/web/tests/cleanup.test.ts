@@ -1,4 +1,5 @@
 import { Account, Keypair, rpc, xdr } from "@stellar/stellar-sdk";
+import { amountArg } from "soroban-guard/src/core/invoke.ts";
 import type { Sep41Context } from "soroban-guard/src/sep41/context.ts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
@@ -58,6 +59,17 @@ const REQUEST = {
 
 const balance = (value: bigint) =>
 	({ kind: "ok", value, type: "scvI128" }) as const;
+
+/**
+ * Queue balance answers in the order the cleanup reads them: for each
+ * send-back attempt, the temporary account and the wallet before it, then
+ * both again to verify what the settled transfer moved.
+ */
+function reads(...values: bigint[]) {
+	for (const value of values) {
+		vi.mocked(interpretSimulation).mockReturnValueOnce(balance(value));
+	}
+}
 const applied = { kind: "applied", txHash: "h", ledger: 1 } as const;
 const rejected = {
 	kind: "rejected",
@@ -180,7 +192,7 @@ describe("runChecks cleanup", () => {
 		vi.spyOn(rpc.Server.prototype, "getTransaction")
 			.mockResolvedValueOnce(receipt(rpc.Api.GetTransactionStatus.NOT_FOUND))
 			.mockResolvedValueOnce(receipt(rpc.Api.GetTransactionStatus.SUCCESS));
-		vi.mocked(interpretSimulation).mockReturnValue(balance(5n));
+		reads(5n, 0n, 0n, 5n);
 		vi.mocked(submitWrite).mockResolvedValue(applied);
 
 		const { cleanup } = await runChecks(REQUEST);
@@ -195,7 +207,7 @@ describe("runChecks cleanup", () => {
 
 	it("reconciles a cleanup that applied after its response was lost", async () => {
 		const hash = "cd".repeat(32);
-		vi.mocked(interpretSimulation).mockReturnValue(balance(5n));
+		reads(5n, 0n, 0n, 5n);
 		vi.mocked(submitWrite).mockResolvedValue({ kind: "timeout", txHash: hash });
 		vi.spyOn(rpc.Server.prototype, "getTransaction").mockResolvedValue(
 			receipt(rpc.Api.GetTransactionStatus.SUCCESS),
@@ -212,7 +224,7 @@ describe("runChecks cleanup", () => {
 	// return and sends nothing again.
 	it("reports a send-back the lookups missed but the history holds", async () => {
 		const hash = "ef".repeat(32);
-		vi.mocked(interpretSimulation).mockReturnValue(balance(5n));
+		reads(5n, 0n, 0n, 5n);
 		vi.mocked(submitWrite).mockResolvedValue({
 			kind: "timeout",
 			txHash: hash,
@@ -238,7 +250,7 @@ describe("runChecks cleanup", () => {
 	// before stopped, so a long history is read once, over several clicks.
 	it("goes on with the history from one status check to the next", async () => {
 		const hash = "ef".repeat(32);
-		vi.mocked(interpretSimulation).mockReturnValue(balance(5n));
+		reads(5n, 0n, 0n, 5n);
 		vi.mocked(submitWrite).mockResolvedValue({
 			kind: "timeout",
 			txHash: hash,
@@ -276,7 +288,7 @@ describe("runChecks cleanup", () => {
 	// history, and the first status check goes on from there.
 	it("goes on with the history the send-back's follow had read", async () => {
 		const hash = "ef".repeat(32);
-		vi.mocked(interpretSimulation).mockReturnValue(balance(5n));
+		reads(5n, 0n, 0n, 5n);
 		vi.mocked(submitWrite).mockResolvedValue({
 			kind: "timeout",
 			txHash: hash,
@@ -316,7 +328,7 @@ describe("runChecks cleanup", () => {
 		vi.spyOn(rpc.Server.prototype, "getTransaction").mockResolvedValue(
 			notFound(WINDOW.validUntil + 5),
 		);
-		vi.mocked(interpretSimulation).mockReturnValue(balance(5n));
+		reads(5n, 0n, 0n, 5n);
 		vi.mocked(submitWrite).mockResolvedValue(applied);
 
 		const { cleanup } = await runChecks(REQUEST);
@@ -335,7 +347,7 @@ describe("runChecks cleanup", () => {
 	// that ledger on.
 	it("sends again after the history shows the send-back failed under any code", async () => {
 		const hash = "ef".repeat(32);
-		vi.mocked(interpretSimulation).mockReturnValue(balance(5n));
+		reads(5n, 0n, 5n, 0n, 0n, 5n);
 		vi.mocked(submitWrite)
 			.mockResolvedValueOnce({ kind: "timeout", txHash: hash, window: WINDOW })
 			.mockResolvedValueOnce(applied);
@@ -401,7 +413,7 @@ describe("runChecks cleanup", () => {
 	// passed and the ledger history shows it nowhere, sending again is safe.
 	it("sends the units back again once the first transfer provably never landed", async () => {
 		const hash = "ef".repeat(32);
-		vi.mocked(interpretSimulation).mockReturnValue(balance(5n));
+		reads(5n, 0n, 5n, 0n, 0n, 5n);
 		vi.mocked(submitWrite)
 			.mockResolvedValueOnce({ kind: "timeout", txHash: hash, window: WINDOW })
 			.mockResolvedValueOnce(applied);
@@ -529,7 +541,7 @@ describe("runChecks cleanup", () => {
 		vi.spyOn(rpc.Server.prototype, "getTransaction").mockResolvedValue(
 			notFound(WINDOW.validUntil + 5),
 		);
-		vi.mocked(interpretSimulation).mockReturnValue(balance(5n));
+		reads(5n, 0n, 0n, 5n);
 		vi.mocked(submitWrite).mockResolvedValue(applied);
 
 		const { cleanup } = await runChecks(REQUEST);
@@ -643,7 +655,7 @@ describe("runChecks cleanup", () => {
 		vi.mocked(simulateRead).mockResolvedValueOnce({
 			latestLedger: 499,
 		} as never);
-		vi.mocked(interpretSimulation).mockReturnValue(balance(5n));
+		reads(5n, 0n, 0n, 5n);
 		vi.mocked(submitWrite).mockResolvedValue(applied);
 
 		const { cleanup } = await runChecks(REQUEST);
@@ -674,7 +686,7 @@ describe("runChecks cleanup", () => {
 			status: rpc.Api.GetTransactionStatus.SUCCESS,
 			ledger: 777,
 		} as rpc.Api.GetTransactionResponse);
-		vi.mocked(interpretSimulation).mockReturnValue(balance(5n));
+		reads(5n, 0n, 0n, 5n);
 		vi.mocked(submitWrite).mockResolvedValue(applied);
 
 		const { cleanup } = await runChecks(REQUEST);
@@ -882,7 +894,7 @@ describe("runChecks cleanup", () => {
 			kind: "native",
 			stellarAsset: false,
 		});
-		vi.mocked(interpretSimulation).mockReturnValue(balance(5n));
+		reads(5n, 0n, 0n, 5n);
 		vi.mocked(submitWrite).mockResolvedValue(applied);
 
 		const { cleanup } = await runChecks(REQUEST);
@@ -937,7 +949,7 @@ describe("runChecks cleanup", () => {
 	});
 
 	it("returns what the temporary account holds to the owner", async () => {
-		vi.mocked(interpretSimulation).mockReturnValue(balance(5n));
+		reads(5n, 0n, 0n, 5n);
 		vi.mocked(submitWrite).mockResolvedValue(applied);
 
 		const outcome = await runChecks(REQUEST);
@@ -946,10 +958,93 @@ describe("runChecks cleanup", () => {
 		expect(submitWrite).toHaveBeenCalledOnce();
 	});
 
+	// A receipt for the send-back is not proof the units moved: a token that
+	// accepts the transfer and leaves the balance where it was must not be
+	// reported as returned, or the page drops the only key to them.
+	it("does not report a send-back the token accepted but did not move", async () => {
+		reads(5n, 0n, 5n, 0n);
+		vi.mocked(submitWrite).mockResolvedValue(applied);
+
+		const outcome = await runChecks(REQUEST);
+
+		expect(outcome.cleanup).toMatchObject({
+			failed: expect.stringContaining("left 5 units"),
+			retry: expect.any(Function),
+		});
+	});
+
+	// An empty temporary account leaves nothing to recover, whatever the
+	// wallet was credited (a fee-on-transfer token, say): the shortfall is
+	// reported and no retry is offered, since it could only loop.
+	it("ends the cleanup with the shortfall when the temporary account is empty", async () => {
+		reads(5n, 0n, 0n, 3n);
+		vi.mocked(submitWrite).mockResolvedValue(applied);
+
+		const outcome = await runChecks(REQUEST);
+
+		expect(outcome.cleanup).toEqual({
+			failed: expect.stringContaining("rose by 3 of 5 units"),
+			settledThrough: 1,
+		});
+		expect(submitWrite).toHaveBeenCalledOnce();
+	});
+
+	// A partial move is a confirmed remainder: the retry sends only what is
+	// still in the temporary account, never the whole amount again.
+	it("resends only the confirmed remainder after a partial send-back", async () => {
+		reads(5n, 0n, 2n, 3n, 2n, 3n, 0n, 5n);
+		vi.mocked(submitWrite).mockResolvedValue(applied);
+
+		const outcome = await runChecks(REQUEST);
+		const cleanup = outcome.cleanup;
+		if (cleanup === undefined || !("failed" in cleanup) || !cleanup.retry) {
+			throw new Error(`expected a retryable cleanup, got ${String(cleanup)}`);
+		}
+		expect(cleanup.failed).toContain("moved 3 of 5 units back");
+
+		await expect(cleanup.retry()).resolves.toEqual({
+			returned: 2n,
+			settledThrough: 1,
+		});
+		expect(vi.mocked(submitWrite).mock.calls[1]?.[1].args?.[2]).toEqual(
+			amountArg(2n),
+		);
+	});
+
+	// Evidence that could not be read keeps the key and offers a check
+	// again, without sending a second transfer.
+	it("keeps the key when a settled send-back cannot be verified", async () => {
+		vi.mocked(interpretSimulation)
+			.mockReturnValueOnce(balance(5n))
+			.mockReturnValueOnce(balance(0n))
+			.mockReturnValueOnce({
+				kind: "inconclusive",
+				diagnostics: "rpc timeout",
+			})
+			.mockReturnValueOnce(balance(0n))
+			.mockReturnValueOnce(balance(0n))
+			.mockReturnValueOnce(balance(5n));
+		vi.mocked(submitWrite).mockResolvedValue(applied);
+
+		const outcome = await runChecks(REQUEST);
+		const cleanup = outcome.cleanup;
+		if (cleanup === undefined || !("failed" in cleanup) || !cleanup.retry) {
+			throw new Error(`expected a retryable cleanup, got ${String(cleanup)}`);
+		}
+		expect(cleanup.failed).toContain(
+			"temporary account's balance could not be read (rpc timeout)",
+		);
+		await expect(cleanup.retry()).resolves.toEqual({
+			returned: 5n,
+			settledThrough: 1,
+		});
+		expect(submitWrite).toHaveBeenCalledOnce();
+	});
+
 	// The retry exists because the key lives nowhere else: it must sign
 	// with the same temporary account, not a fresh one.
 	it("keeps the key for a retry after a failed send-back", async () => {
-		vi.mocked(interpretSimulation).mockReturnValue(balance(5n));
+		reads(5n, 0n, 5n, 0n, 0n, 5n);
 		vi.mocked(submitWrite)
 			.mockResolvedValueOnce(rejected)
 			.mockResolvedValueOnce(applied);

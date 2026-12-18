@@ -353,6 +353,27 @@ describe("an invalid field", () => {
 		expect(element("spender-error").textContent).toBe("");
 	});
 
+	it("clears the counterparty error on valid input without resubmitting", async () => {
+		const spender = element("spender");
+		spender.value = "not-an-address";
+		await submit();
+		expect(spender.attributes.get("aria-invalid")).toBe("true");
+		expect(element("spender-error").textContent).toContain(
+			"counterparty must be an account address",
+		);
+
+		// Correcting the field clears the error immediately, no submit needed.
+		spender.value = "GDMEI62DG7T56E2CRGHQBK66ZT73ITHV5VMNCUZUQLO53RHUAPVDGCDU";
+		await spender.fire("input");
+		expect(spender.attributes.has("aria-invalid")).toBe(false);
+		expect(spender.attributes.get("aria-describedby")).toBe("spender-hint");
+		expect(element("spender-error").textContent).toBe("");
+		// And a submit now runs the suite.
+		vi.mocked(run.runChecks).mockResolvedValue({ results: [], exitCode: 0 });
+		await submit();
+		expect(run.runChecks).toHaveBeenCalled();
+	});
+
 	it("keeps the field error when a later status message arrives", async () => {
 		vi.mocked(run.runChecks).mockResolvedValue({
 			results: [
@@ -585,7 +606,32 @@ describe("a run with none of the token held", () => {
 		expect(freighter.freighterSigner).not.toHaveBeenCalled();
 	});
 
-	it("stops again when a later run holds none again", async () => {
+	it("asks again when a later run holds none after a full run", async () => {
+		element("contract").value =
+			"CDYOSYSK6C334LXIZULHLKOYRKF4HBQHLK7EIH5VEHQDCTJIBPZOHGXY";
+		await element("contract").fire("input");
+		vi.mocked(run.runChecks).mockResolvedValue({ results: [], exitCode: 0 });
+
+		vi.mocked(run.tokenBalance).mockResolvedValue(100n);
+		await submit();
+		expect(run.runChecks).toHaveBeenCalledOnce();
+		expect(
+			vi.mocked(run.runChecks).mock.calls[0]?.[0].ownerSigner,
+		).toBeUndefined();
+
+		vi.mocked(run.tokenBalance).mockResolvedValue(0n);
+		await submit();
+		expect(run.runChecks).toHaveBeenCalledOnce();
+		expect(element("wallet-state").textContent).toContain(
+			"press Run again to run the reads only",
+		);
+	});
+
+	// The confirmation is for one click, and that click is reads-only even
+	// if the balance changed in between: offered as no signing and no setup,
+	// it must never become a signed run.
+	it("binds the confirmed click to reads-only when the balance turned positive (0 → 100 → 100)", async () => {
+		const freighter = await import("../src/scripts/freighter.ts");
 		element("contract").value =
 			"CDYOSYSK6C334LXIZULHLKOYRKF4HBQHLK7EIH5VEHQDCTJIBPZOHGXY";
 		await element("contract").fire("input");
@@ -596,15 +642,84 @@ describe("a run with none of the token held", () => {
 		expect(run.runChecks).not.toHaveBeenCalled();
 
 		vi.mocked(run.tokenBalance).mockResolvedValue(100n);
+		vi.mocked(freighter.freighterSigner).mockClear();
 		await submit();
+
 		expect(run.runChecks).toHaveBeenCalledOnce();
+		const readsOnly = vi.mocked(run.runChecks).mock.calls[0]?.[0];
+		expect(readsOnly?.ownerSigner).toBeNull();
+		expect(readsOnly?.spenderAddress).toBeUndefined();
+		expect(freighter.freighterSigner).not.toHaveBeenCalled();
+
+		// A third press starts a fresh question, and now it is a full run.
+		await submit();
+		expect(run.runChecks).toHaveBeenCalledTimes(2);
+		const signed = vi.mocked(run.runChecks).mock.calls[1]?.[0];
+		expect(signed?.ownerSigner).toBeUndefined();
+	});
+
+	// The original sequence: the confirmation is spent on the reads-only
+	// click, so a third press holding none again asks afresh rather than
+	// running anything.
+	it("asks afresh on the third click of 0 → 100 → 0 after a reads-only run", async () => {
+		const freighter = await import("../src/scripts/freighter.ts");
+		element("contract").value =
+			"CDYOSYSK6C334LXIZULHLKOYRKF4HBQHLK7EIH5VEHQDCTJIBPZOHGXY";
+		await element("contract").fire("input");
+		vi.mocked(run.runChecks).mockResolvedValue({ results: [], exitCode: 0 });
 
 		vi.mocked(run.tokenBalance).mockResolvedValue(0n);
 		await submit();
-		expect(run.runChecks).toHaveBeenCalledOnce();
+		expect(run.runChecks).not.toHaveBeenCalled();
 		expect(element("wallet-state").textContent).toContain(
 			"press Run again to run the reads only",
 		);
+
+		vi.mocked(run.tokenBalance).mockResolvedValue(100n);
+		vi.mocked(freighter.freighterSigner).mockClear();
+		await submit();
+		expect(run.runChecks).toHaveBeenCalledOnce();
+		const readsOnly = vi.mocked(run.runChecks).mock.calls[0]?.[0];
+		expect(readsOnly?.ownerSigner).toBeNull();
+		expect(readsOnly?.spenderAddress).toBeUndefined();
+		expect(freighter.freighterSigner).not.toHaveBeenCalled();
+
+		element("wallet-state").textContent = "";
+		vi.mocked(run.tokenBalance).mockResolvedValue(0n);
+		await submit();
+		expect(run.runChecks).toHaveBeenCalledOnce();
+		expect(freighter.freighterSigner).not.toHaveBeenCalled();
+		expect(element("wallet-state").textContent).toContain(
+			"press Run again to run the reads only",
+		);
+	});
+
+	it("binds the confirmed click to reads-only when the balance is unreadable (0 → unknown → unknown)", async () => {
+		const freighter = await import("../src/scripts/freighter.ts");
+		element("contract").value =
+			"CDYOSYSK6C334LXIZULHLKOYRKF4HBQHLK7EIH5VEHQDCTJIBPZOHGXY";
+		await element("contract").fire("input");
+		vi.mocked(run.runChecks).mockResolvedValue({ results: [], exitCode: 0 });
+
+		vi.mocked(run.tokenBalance).mockResolvedValue(0n);
+		await submit();
+		expect(run.runChecks).not.toHaveBeenCalled();
+
+		vi.mocked(run.tokenBalance).mockResolvedValue(undefined);
+		vi.mocked(freighter.freighterSigner).mockClear();
+		await submit();
+
+		expect(run.runChecks).toHaveBeenCalledOnce();
+		const readsOnly = vi.mocked(run.runChecks).mock.calls[0]?.[0];
+		expect(readsOnly?.ownerSigner).toBeNull();
+		expect(readsOnly?.spenderAddress).toBeUndefined();
+		expect(freighter.freighterSigner).not.toHaveBeenCalled();
+
+		await submit();
+		expect(run.runChecks).toHaveBeenCalledTimes(2);
+		expect(
+			vi.mocked(run.runChecks).mock.calls[1]?.[0].ownerSigner,
+		).toBeUndefined();
 	});
 
 	it("holds the owner's signer when the wallet holds the token", async () => {
@@ -614,6 +729,77 @@ describe("a run with none of the token held", () => {
 
 		const request = vi.mocked(run.runChecks).mock.calls[0]?.[0];
 		expect(request?.ownerSigner).toBeUndefined();
+	});
+
+	it("does not run the half-XLM fee gate for a reads-only run", async () => {
+		element("contract").value =
+			"CDYOSYSK6C334LXIZULHLKOYRKF4HBQHLK7EIH5VEHQDCTJIBPZOHGXY";
+		await element("contract").fire("input");
+		vi.mocked(run.tokenBalance).mockResolvedValue(0n);
+		vi.mocked(run.runChecks).mockResolvedValue({ results: [], exitCode: 0 });
+
+		// The account exists but holds nothing above its reserve: too little
+		// for a signed run's fees, and no obstacle to reads.
+		vi.mocked(run.spendableXlm).mockResolvedValue(0n);
+
+		await submit();
+		expect(run.runChecks).not.toHaveBeenCalled();
+
+		// Second press: confirmed reads-only — the fee gate does not stop it.
+		await submit();
+		expect(run.runChecks).toHaveBeenCalledOnce();
+		const request = vi.mocked(run.runChecks).mock.calls[0]?.[0];
+		expect(request?.ownerSigner).toBeNull();
+		expect(element("wallet-state").textContent).not.toContain(
+			"XLM available above the account reserve",
+		);
+	});
+
+	// Reads need the account too. A new wallet gets the Friendbot advice,
+	// not the token read's "Account not found".
+	it("tells a wallet with no Testnet account to use Friendbot before reading", async () => {
+		vi.mocked(run.spendableXlm).mockResolvedValue(null);
+		vi.mocked(run.tokenBalance).mockRejectedValue(
+			new Error("Account not found: G…"),
+		);
+		vi.mocked(run.runChecks).mockResolvedValue({ results: [], exitCode: 0 });
+
+		await submit();
+
+		expect(run.runChecks).not.toHaveBeenCalled();
+		expect(run.tokenBalance).not.toHaveBeenCalled();
+		expect(element("wallet-state").textContent).toContain(
+			"does not exist on Testnet yet. Fund it with Friendbot",
+		);
+	});
+
+	it("runs the half-XLM fee gate for a signed run", async () => {
+		vi.mocked(run.spendableXlm).mockResolvedValue(0n);
+		vi.mocked(run.tokenBalance).mockResolvedValue(100n);
+		vi.mocked(run.runChecks).mockResolvedValue({ results: [], exitCode: 0 });
+
+		await submit();
+
+		expect(run.runChecks).not.toHaveBeenCalled();
+		expect(element("wallet-state").textContent).toContain(
+			"This wallet has 0.00 XLM available above the account reserve",
+		);
+	});
+
+	it("runs the fee gate for a signed run whose token balance is unreadable", async () => {
+		vi.mocked(run.spendableXlm).mockResolvedValue(0n);
+		vi.mocked(run.tokenBalance).mockResolvedValue(undefined);
+		vi.mocked(run.runChecks).mockResolvedValue({ results: [], exitCode: 0 });
+
+		await submit();
+
+		// An unreadable balance does not prove the wallet cannot pay fees:
+		// the run would still sign, so the gate decides first.
+		expect(run.runChecks).not.toHaveBeenCalled();
+		expect(vi.mocked(run.spendableXlm)).toHaveBeenCalled();
+		expect(element("wallet-state").textContent).toContain(
+			"This wallet has 0.00 XLM available above the account reserve",
+		);
 	});
 });
 
@@ -734,6 +920,31 @@ describe("the page after a run left a cleanup owed", () => {
 });
 
 describe("the page after a faucet claim", () => {
+	// The reads-only prompt offers the faucet as the way to a full run, so a
+	// claim withdraws the prompt: the next Run is a full run, not the
+	// confirmation of reads only.
+	it("runs a full run after the faucet, not the reads-only confirmation", async () => {
+		vi.mocked(run.runChecks).mockResolvedValue({ results: [], exitCode: 0 });
+		vi.mocked(run.claimDemoTokens).mockResolvedValue({ landed: 145 });
+
+		vi.mocked(run.tokenBalance).mockResolvedValue(0n);
+		await submit();
+		expect(run.runChecks).not.toHaveBeenCalled();
+		expect(element("wallet-state").textContent).toContain(
+			"press Run again to run the reads only",
+		);
+
+		await element("faucet").fire("click");
+		expect(run.claimDemoTokens).toHaveBeenCalledOnce();
+		vi.mocked(run.tokenBalance).mockResolvedValue(5n);
+		await submit();
+
+		expect(run.runChecks).toHaveBeenCalledOnce();
+		expect(
+			vi.mocked(run.runChecks).mock.calls[0]?.[0].ownerSigner,
+		).toBeUndefined();
+	});
+
 	it("reads the balance, and holds the next run, from the claim's ledger", async () => {
 		vi.mocked(run.runChecks)
 			.mockResolvedValueOnce({ results: [], exitCode: 0, settledThrough: 130 })

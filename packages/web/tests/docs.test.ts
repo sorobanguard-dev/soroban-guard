@@ -274,13 +274,13 @@ describe("the recorded run", () => {
 });
 
 describe("the checker warning", () => {
-	it("says approvals overwrite a counterparty's standing allowance", () => {
+	it("says a named counterparty can keep its allowance after the run", () => {
 		const astro = readFileSync(
 			new URL("../src/components/Checker.astro", import.meta.url),
 			"utf8",
 		).replace(/\s+/g, " ");
 		expect(astro).toContain(
-			"approve check and the expired-allowance setup overwrite any standing allowance between this wallet and a named counterparty",
+			"approve check overwrites any standing allowance. A named counterparty cannot sign here, so the expiry test cannot run and the counterparty may retain up to 2 units of spending authority for 17,280 ledgers. Use a spender you control and check or revoke the grant afterwards",
 		);
 	});
 });

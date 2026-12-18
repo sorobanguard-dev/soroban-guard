@@ -56,13 +56,13 @@ export const RECORDED_RUN: readonly RecordedRow[] = [
 		status: "PASS",
 		id: "sep41-name",
 		actual: 'name is "Vulnerable Test Token"',
-		expected: "name() returns a non-empty string",
+		expected: "name() returns a string",
 	},
 	{
 		status: "PASS",
 		id: "sep41-symbol",
 		actual: 'symbol is "VULN"',
-		expected: "symbol() returns a non-empty string",
+		expected: "symbol() returns a string",
 	},
 	{
 		status: "PASS",

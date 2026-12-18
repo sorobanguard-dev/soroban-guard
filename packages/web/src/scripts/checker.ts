@@ -437,13 +437,21 @@ const MIN_SPENDABLE = STROOPS_PER_XLM / 2n;
  * Not held to `readsFrom`: no verdict rests on this estimate, and a
  * transaction a cleanup left open moves it by little more than a fee.
  */
+const NO_ACCOUNT =
+	"This wallet's account does not exist on Testnet yet. Fund it with Friendbot, then run again.";
+
 async function xlmShortfall(address: string): Promise<string | undefined> {
 	const spendable = await spendableXlm(TESTNET_RPC, address);
 	if (spendable === null) {
 		// Friendbot creates an account; it cannot top one up, which is why
 		// this case gets its own advice rather than the shortfall below.
-		return "This wallet's account does not exist on Testnet yet. Fund it with Friendbot, then run again.";
+		return NO_ACCOUNT;
 	}
+	return feeShortfall(spendable);
+}
+
+/** The fee advice for an account that exists, or nothing when it can pay. */
+function feeShortfall(spendable: bigint): string | undefined {
 	if (spendable >= MIN_SPENDABLE) {
 		return undefined;
 	}
@@ -594,6 +602,16 @@ contractInput.addEventListener("input", () => {
 	}
 });
 
+// The counterparty field had no input handler of its own: once it was
+// marked invalid, the error and aria-invalid stuck until the next submit.
+spenderInput.addEventListener("input", () => {
+	const value = spenderInput.value.trim();
+	if (value === "" || looksLikeAccountId(value)) {
+		markValid(spenderInput, SPENDER_HINT, SPENDER_ERROR);
+	}
+	refreshRunButton();
+});
+
 useDemoButton.addEventListener("click", () => {
 	contractInput.value = DEMO_CONTRACT;
 	// Through the same path as typing, so every dependent control updates.
@@ -620,6 +638,9 @@ faucetButton.addEventListener("click", async () => {
 		return;
 	}
 	claiming = true;
+	// Claiming tokens is the full-run path the reads-only prompt offers, so
+	// it withdraws that prompt: the next Run reads the balance afresh.
+	readsOnlyConfirmed = "";
 	refreshRunButton();
 	faucetButton.disabled = true;
 	faucetButton.textContent =
@@ -742,7 +763,10 @@ connectButton.addEventListener("click", async () => {
  * are already on screen when the page loads, and animating them in would
  * hide the argument until the animation finished.
  */
-function renderRow(result: CheckResult): HTMLLIElement {
+function renderRow(
+	result: CheckResult,
+	{ readsOnly = false }: { readonly readsOnly?: boolean } = {},
+): HTMLLIElement {
 	const row = document.createElement("li");
 	row.className = "row landing";
 	row.dataset.v = result.status;
@@ -781,7 +805,7 @@ function renderRow(result: CheckResult): HTMLLIElement {
 	actual.className = "said";
 	// In the browser's words: no OWNER_SECRET here, only a wallet and a
 	// counterparty field. The exports keep the suite's own wording.
-	actual.textContent = forBrowser(result.actual);
+	actual.textContent = forBrowser(result.actual, { readsOnly });
 	// A skipped row is this run failing, and the visitor needs its reason
 	// to act on: a rejected Freighter prompt and a dropped connection are
 	// different things to fix. The reason goes on the row itself (first
@@ -795,7 +819,7 @@ function renderRow(result: CheckResult): HTMLLIElement {
 		const reason =
 			explainFailure(failure) ??
 			(firstLine.length > 160 ? `${firstLine.slice(0, 157)}…` : firstLine);
-		actual.textContent = `${forBrowser(result.actual)}: ${reason}`;
+		actual.textContent = `${forBrowser(result.actual, { readsOnly })}: ${reason}`;
 	}
 
 	const why = document.createElement("button");
@@ -864,6 +888,17 @@ function renderRow(result: CheckResult): HTMLLIElement {
 		value.append(link);
 		list.append(term, value);
 	};
+	const setup = result.evidence.setupTxHash;
+	if (setup !== undefined && setup !== "") {
+		appendTransaction("SETUP TRANSACTION", setup);
+	}
+	if (result.evidence.setupLedger !== undefined) {
+		const term = document.createElement("dt");
+		term.textContent = "SETUP LEDGER";
+		const value = document.createElement("dd");
+		value.textContent = String(result.evidence.setupLedger);
+		list.append(term, value);
+	}
 	const handle = result.evidence.txHash;
 	if (handle !== undefined && handle !== "") {
 		appendTransaction("TRANSACTION", handle);
@@ -909,7 +944,10 @@ function renderRow(result: CheckResult): HTMLLIElement {
 	return row;
 }
 
-function renderSummary(results: readonly CheckResult[]): void {
+function renderSummary(
+	results: readonly CheckResult[],
+	{ readsOnly = false }: { readonly readsOnly?: boolean } = {},
+): void {
 	const {
 		label,
 		exitCode,
@@ -935,7 +973,7 @@ function renderSummary(results: readonly CheckResult[]): void {
 			const check = checkAnchor(result.id);
 			link.href = `#live-check-${check}`;
 			link.textContent = check;
-			item.append(link, ` — ${forBrowser(result.actual)}`);
+			item.append(link, ` — ${forBrowser(result.actual, { readsOnly })}`);
 			return item;
 		}),
 	);
@@ -1086,11 +1124,14 @@ form.addEventListener("submit", async (event) => {
 		 * what to expect.
 		 */
 		progress.textContent = "Reading this wallet's balances…";
-		const feeProblem = await xlmShortfall(signingAs);
-		if (feeProblem !== undefined) {
+		// Every run, reads-only included, needs the account to exist. Asked
+		// first, so a new wallet gets the Friendbot advice instead of the
+		// token read's "Account not found".
+		const spendable = await spendableXlm(TESTNET_RPC, signingAs);
+		if (spendable === null) {
 			report.hidden = true;
 			progress.textContent = "";
-			setWalletState(feeProblem, "error");
+			setWalletState(NO_ACCOUNT, "error");
 			return;
 		}
 		const target = heldTo({
@@ -1099,54 +1140,56 @@ form.addEventListener("submit", async (event) => {
 			networkPassphrase: TESTNET_PASSPHRASE,
 		});
 		const held = await tokenBalance(target, signingAs);
-		// A full run spends five units, so on the demo token anything short
-		// of that runs dry partway and the last checks report an empty
-		// account. Topping up is one click, so the page asks for it first.
-		if (
-			held !== undefined &&
-			held < BigInt(DEMO_FAUCET_UNITS) &&
-			isDemoContract(contractId)
-		) {
-			report.hidden = true;
-			progress.textContent = "";
-			refreshFaucet();
-			setWalletState(
-				held === 0n
-					? `This wallet holds no VULN yet, so the writes have nothing to move. Press "Get ${DEMO_FAUCET_UNITS} test VULN", then run again.`
-					: `This wallet holds ${held} VULN and a full run spends ${DEMO_FAUCET_UNITS}. Press "Get ${DEMO_FAUCET_UNITS} test VULN" to top up, then run again.`,
-				"error",
-			);
-			return;
-		}
-		/*
-		 * Any other token, and none of it in the wallet: eleven of sixteen
-		 * checks cannot run, and the result is a wall of "?". The recorded
-		 * fixture on the home page is the usual case — its mint is
-		 * admin-only — so the page stops once, says why, and points at the
-		 * demo token. Pressing Run again for the same pair runs the reads.
-		 */
 		const pair = `${contractId}:${signingAs}`;
-		if (held === 0n && readsOnlyConfirmed !== pair) {
+		// A confirmation binds exactly the click it was offered for. Even if
+		// the balance has changed or become unreadable since, that click runs
+		// the reads without signing or setting up a second account.
+		const confirmed = readsOnlyConfirmed === pair;
+		if (confirmed) {
+			readsOnlyConfirmed = "";
+		} else if (held === 0n) {
 			readsOnlyConfirmed = pair;
 			report.hidden = true;
 			progress.textContent = "";
+			const fullRunAdvice = isDemoContract(contractId)
+				? `For a full run, press “Get ${DEMO_FAUCET_UNITS} test VULN” above; the faucet gives any wallet the ${DEMO_FAUCET_UNITS} units a run starts with.`
+				: "For a full run, get tokens into this wallet, or use the CLI with a funded holder.";
 			setWalletState(
-				"This wallet holds none of this token, so the eleven checks that write cannot run. For a full run, press “Use the demo token” above. Its faucet gives any wallet what a run needs. Or press Run again to run the reads only: nothing will be signed, no second account will be set up, and the write checks will report the missing signing key.",
+				`This wallet holds none of this token, so this page offers only the reads. ${fullRunAdvice} Or press Run again to run the reads only: nothing will be signed, no second account will be set up, and the write checks will report the missing signing key.`,
 				"error",
 			);
 			return;
 		}
-		// Held none of the token and confirmed above: the reads run with no
-		// holder signer and no second account set up, so nothing is signed.
-		const readsOnly = held === 0n;
-		if (held !== undefined && held > 0n) {
-			// A run with a balance is a full run; the next empty one asks
-			// for the reads-only confirmation again.
-			readsOnlyConfirmed = "";
-		}
+		const readsOnly = confirmed;
 		if (readsOnly) {
 			progress.textContent =
-				"Running the reads only. Nothing will be signed, because this wallet holds none of this token.";
+				"Running the reads only. Nothing will be signed for this run.";
+		} else {
+			// A signed run needs the wallet to cover fees. Reads-only signs
+			// nothing, so the half-XLM gate applies only here. Reads still
+			// need the account to exist, which `tokenBalance` already
+			// establishes by loading it.
+			if (
+				held !== undefined &&
+				held < BigInt(DEMO_FAUCET_UNITS) &&
+				isDemoContract(contractId)
+			) {
+				report.hidden = true;
+				progress.textContent = "";
+				refreshFaucet();
+				setWalletState(
+					`This wallet holds ${held} VULN; a full run starts with at least ${DEMO_FAUCET_UNITS} VULN, which is what the faucet gives. Press "Get ${DEMO_FAUCET_UNITS} test VULN" to top up, then run again.`,
+					"error",
+				);
+				return;
+			}
+			const feeProblem = feeShortfall(spendable);
+			if (feeProblem !== undefined) {
+				report.hidden = true;
+				progress.textContent = "";
+				setWalletState(feeProblem, "error");
+				return;
+			}
 		}
 
 		// An address that names nothing is a usage error, not a verdict, and
@@ -1189,8 +1232,10 @@ form.addEventListener("submit", async (event) => {
 		lastResults = outcome.results;
 		lastRanAt = new Date().toISOString();
 		progress.textContent = "";
-		rows.replaceChildren(...outcome.results.map(renderRow));
-		renderSummary(outcome.results);
+		rows.replaceChildren(
+			...outcome.results.map((result) => renderRow(result, { readsOnly })),
+		);
+		renderSummary(outcome.results, { readsOnly });
 		// The temporary second account's units go back to the holder; say
 		// whether they did, since they were the visitor's to begin with.
 		if (outcome.cleanup !== undefined) {

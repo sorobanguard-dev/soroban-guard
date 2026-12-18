@@ -13,6 +13,9 @@ import {
 } from "../../core/invoke.ts";
 import type { CheckResult } from "../../core/types.ts";
 import type { Sep41Context } from "../context.ts";
+import { describeValue } from "../quantity-reading.ts";
+
+export { describeValue };
 
 /** The identity fields a check declares once and stamps onto every result. */
 export type CheckMeta = Pick<
@@ -318,31 +321,8 @@ export function isNativeAssetRefusal(refusal: {
  * shape and bigints keep their `n`, so a reader can tell 1 from 1n. Never
  * throws: a value that resists rendering still has to produce a report.
  */
-export function describeValue(value: unknown): string {
-	if (value === null) {
-		return "void";
-	}
-	if (typeof value === "bigint") {
-		return `${value}n`;
-	}
-	if (typeof value === "string") {
-		return JSON.stringify(value);
-	}
-	if (typeof value === "object") {
-		try {
-			return JSON.stringify(value, (_key, inner) =>
-				typeof inner === "bigint" ? `${inner}n` : inner,
-			);
-		} catch {
-			return Object.prototype.toString.call(value);
-		}
-	}
-	try {
-		return String(value);
-	} catch {
-		return typeof value;
-	}
-}
+// Implemented in `quantity-reading.ts` so browser-side balance reads share
+// the same rendering.
 
 /**
  * The balance a Stellar Asset Contract reports for the asset's own issuer.
