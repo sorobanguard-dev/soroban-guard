@@ -20,7 +20,10 @@ function run(
 		env: { PATH: process.env.PATH ?? "", ...env },
 		// spawnSync blocks the worker, so vitest's own timeout cannot fire:
 		// a regression that reaches the network would otherwise hang CI.
-		timeout: 10_000,
+		// The limit only has to catch a hang. A full-suite run takes about a
+		// second, but a busy machine can stretch it far past that, and a
+		// tight limit then fails a run that was merely slow.
+		timeout: 60_000,
 	});
 	if (result.status === null) {
 		throw new Error(
