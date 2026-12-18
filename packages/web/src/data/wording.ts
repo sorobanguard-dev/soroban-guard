@@ -34,7 +34,8 @@ const OWNER_REWRITES: readonly (readonly [RegExp, string])[] = [
 		/set OWNER_SECRET to an account that both signs and holds this token/g,
 		"connect a wallet that holds this token",
 	],
-	[/set OWNER_SECRET to .*$/g, "connect a wallet that holds this token"],
+	// Only the setting's own clause: a following sentence keeps its advice.
+	[/set OWNER_SECRET to [^.;]*/g, "connect a wallet that holds this token"],
 ];
 
 /**
@@ -59,7 +60,8 @@ const OWNER_READS_ONLY_REWRITES: readonly (readonly [RegExp, string])[] = [
 		/set OWNER_SECRET to an account that both signs and holds this token/g,
 		READS_ONLY_OWNER_HINT,
 	],
-	[/set OWNER_SECRET to .*$/g, READS_ONLY_OWNER_HINT],
+	// The hint ends its own sentence, so it takes the clause's full stop.
+	[/set OWNER_SECRET to [^.;]*\.?/g, READS_ONLY_OWNER_HINT],
 ];
 
 /**

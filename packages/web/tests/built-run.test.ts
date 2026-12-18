@@ -1,5 +1,6 @@
 import { existsSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
+import { CONFORMANCE_RUNS } from "../src/data/conformance-table.ts";
 import { REQUIRED_IDS } from "../src/scripts/checker-ids.ts";
 
 /**
@@ -143,6 +144,30 @@ describe.skipIf(!runBuilt)("the built /run page", () => {
 					true,
 				);
 			}
+		}
+	});
+});
+
+/**
+ * The built `/results` page links every confirming approval its reports
+ * recorded. The loader keeps the hash (conformance-table.test.ts); this
+ * proves the page renders it.
+ */
+const results = new URL("../dist/results.html", import.meta.url);
+
+describe.skipIf(!runBuilt)("the built /results page", () => {
+	it("links each recorded confirmation transaction", () => {
+		const page = readFileSync(results, "utf8");
+		const confirmations = CONFORMANCE_RUNS.flatMap((run) =>
+			Object.values(run.cells).flatMap((cell) =>
+				cell.confirmTxHash === undefined ? [] : [cell.confirmTxHash],
+			),
+		);
+		expect(confirmations.length).toBeGreaterThan(0);
+		for (const hash of confirmations) {
+			expect(page).toContain(
+				`href="https://stellar.expert/explorer/testnet/tx/${hash}"`,
+			);
 		}
 	});
 });

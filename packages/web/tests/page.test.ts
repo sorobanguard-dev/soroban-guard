@@ -317,6 +317,53 @@ it("shows the confirming approval's transaction, ledger and state", async () => 
 	expect(cells.map((cell) => cell.textContent)).toContain("2");
 });
 
+it("shows the setup approval's transaction and ledger", async () => {
+	const setup = "cd".repeat(32);
+	const result: CheckResult = {
+		id: "sep41-transfer_from",
+		clause: "SEP-41 §transfer_from",
+		layer: "behavior",
+		requirement: "required",
+		status: "PASS",
+		expected: "transfer_from moves the amount and draws down the allowance",
+		actual: "moved 1 and drew the allowance down to 0",
+		evidence: {
+			before: { allowance: "1" },
+			after: { allowance: "0" },
+			setupTxHash: setup,
+			setupLedger: 120,
+			txHash: HASH,
+			ledger: 123,
+		},
+		durationMs: 8,
+	};
+	vi.mocked(run.runChecks).mockResolvedValueOnce({
+		results: [result],
+		exitCode: 0,
+	});
+
+	await submit();
+
+	const row = element("rows").children[0] as Stand;
+	await (row.children[3] as Stand).fire("click");
+	const evidence = (row.children[4] as Stand).children[0] as Stand;
+	const cells = evidence.children.filter(
+		(child): child is Stand => child instanceof Stand,
+	);
+	const links = cells
+		.flatMap((cell) => cell.children)
+		.filter((child): child is Stand => child instanceof Stand)
+		.map((link) => link.href);
+	expect(links).toContain(
+		`https://stellar.expert/explorer/testnet/tx/${setup}`,
+	);
+	expect(links).toContain(`https://stellar.expert/explorer/testnet/tx/${HASH}`);
+	const text = cells.map((cell) => cell.textContent);
+	expect(text).toContain("SETUP TRANSACTION");
+	expect(text).toContain("SETUP LEDGER");
+	expect(text).toContain("120");
+});
+
 describe("an invalid field", () => {
 	it("points at its own error element and restores its hint when valid", async () => {
 		const contract = element("contract");
@@ -368,10 +415,28 @@ describe("an invalid field", () => {
 		expect(spender.attributes.has("aria-invalid")).toBe(false);
 		expect(spender.attributes.get("aria-describedby")).toBe("spender-hint");
 		expect(element("spender-error").textContent).toBe("");
+		// The status line repeated the field's error; it goes with it.
+		expect(element("wallet-state").textContent).not.toContain(
+			"counterparty must be an account address",
+		);
 		// And a submit now runs the suite.
 		vi.mocked(run.runChecks).mockResolvedValue({ results: [], exitCode: 0 });
 		await submit();
 		expect(run.runChecks).toHaveBeenCalled();
+	});
+
+	it("leaves another status message alone when the counterparty is corrected", async () => {
+		const spender = element("spender");
+		spender.value = "not-an-address";
+		await submit();
+		element("contract").value = WALLET;
+		await element("contract").fire("input");
+		const contractMessage = element("wallet-state").textContent;
+		expect(contractMessage).toContain("account address (it starts with G)");
+
+		spender.value = "";
+		await spender.fire("input");
+		expect(element("wallet-state").textContent).toBe(contractMessage);
 	});
 
 	it("keeps the field error when a later status message arrives", async () => {
@@ -720,6 +785,48 @@ describe("a run with none of the token held", () => {
 		expect(
 			vi.mocked(run.runChecks).mock.calls[1]?.[0].ownerSigner,
 		).toBeUndefined();
+	});
+
+	// A confirmed click needs no balance to decide its mode, so a balance
+	// request that throws must not stop the reads it promised.
+	it("runs the confirmed reads when the balance request throws", async () => {
+		element("contract").value =
+			"CDYOSYSK6C334LXIZULHLKOYRKF4HBQHLK7EIH5VEHQDCTJIBPZOHGXY";
+		await element("contract").fire("input");
+		vi.mocked(run.runChecks).mockResolvedValue({ results: [], exitCode: 0 });
+
+		vi.mocked(run.tokenBalance).mockResolvedValue(0n);
+		await submit();
+		expect(run.runChecks).not.toHaveBeenCalled();
+
+		vi.mocked(run.tokenBalance).mockRejectedValue(new Error("timeout"));
+		await submit();
+
+		expect(run.runChecks).toHaveBeenCalledOnce();
+		expect(vi.mocked(run.runChecks).mock.calls[0]?.[0].ownerSigner).toBeNull();
+		expect(element("wallet-state").textContent).not.toContain("Could not run");
+	});
+
+	// Binding the click is not the same as hiding the change: the visitor
+	// is told the balance moved and how to get the full run.
+	it("says the balance changed when it runs a confirmed reads-only click", async () => {
+		element("contract").value =
+			"CDYOSYSK6C334LXIZULHLKOYRKF4HBQHLK7EIH5VEHQDCTJIBPZOHGXY";
+		await element("contract").fire("input");
+		vi.mocked(run.runChecks).mockResolvedValue({ results: [], exitCode: 0 });
+
+		vi.mocked(run.tokenBalance).mockResolvedValue(0n);
+		await submit();
+		vi.mocked(run.tokenBalance).mockResolvedValue(100n);
+		await submit();
+
+		expect(vi.mocked(run.runChecks).mock.calls[0]?.[0].ownerSigner).toBeNull();
+		expect(element("wallet-state").textContent).toContain(
+			"now holds 100 of this token",
+		);
+		expect(element("wallet-state").textContent).toContain(
+			"press Run again for a full run",
+		);
 	});
 
 	it("holds the owner's signer when the wallet holds the token", async () => {

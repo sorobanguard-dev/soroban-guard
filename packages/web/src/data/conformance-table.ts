@@ -74,7 +74,6 @@ interface Report {
 		readonly evidence?: {
 			readonly txHash?: string;
 			readonly confirmTxHash?: string;
-			readonly confirmLedger?: number;
 		};
 	}[];
 }
@@ -87,7 +86,6 @@ export interface Cell {
 	readonly txHash?: string;
 	/** The second transaction a check used to confirm its first write. */
 	readonly confirmTxHash?: string;
-	readonly confirmLedger?: number;
 }
 
 export interface ConformanceRun {
@@ -150,13 +148,11 @@ export function fromReport(
 		}
 		const txHash = result.evidence?.txHash;
 		const confirmTxHash = result.evidence?.confirmTxHash;
-		const confirmLedger = result.evidence?.confirmLedger;
 		cells[result.id] = {
 			status: result.status as CheckStatus,
 			actual: result.actual,
 			...(txHash === undefined ? {} : { txHash }),
 			...(confirmTxHash === undefined ? {} : { confirmTxHash }),
-			...(confirmLedger === undefined ? {} : { confirmLedger }),
 		};
 	}
 	const ids = Object.keys(cells);

@@ -280,7 +280,7 @@ describe("the checker warning", () => {
 			"utf8",
 		).replace(/\s+/g, " ");
 		expect(astro).toContain(
-			"approve check overwrites any standing allowance. A named counterparty cannot sign here, so the expiry test cannot run and the counterparty may retain up to 2 units of spending authority for 17,280 ledgers. Use a spender you control and check or revoke the grant afterwards",
+			"approve check overwrites any standing allowance. A named counterparty cannot sign here, so the expiry test cannot run and the counterparty may retain up to 2 units of spending authority for 17,280 ledgers. Use a spender you control, and afterwards check the grant or revoke it by signing approve with an amount of 0 from your wallet",
 		);
 	});
 });

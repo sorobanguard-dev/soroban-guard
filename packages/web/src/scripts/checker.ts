@@ -253,10 +253,14 @@ function showCleanup(cleanup: Cleanup): void {
 	refreshRunButton();
 	refreshFaucet();
 	if ("returned" in cleanup) {
-		progress.textContent =
+		const sent =
 			cleanup.returned > 0n
 				? `The temporary second account sent ${cleanup.returned} unit${cleanup.returned === 1n ? "" : "s"} back to your wallet.`
 				: "";
+		progress.textContent =
+			cleanup.discrepancy === undefined
+				? sent
+				: `${sent} But ${pageText(cleanup.discrepancy)}.`;
 		return;
 	}
 	progress.textContent = `The temporary second account could not send its units back to your wallet: ${pageText(cleanup.failed)}`;
@@ -602,12 +606,19 @@ contractInput.addEventListener("input", () => {
 	}
 });
 
-// The counterparty field had no input handler of its own: once it was
-// marked invalid, the error and aria-invalid stuck until the next submit.
+const SPENDER_INVALID =
+	"The counterparty must be an account address — 56 characters beginning with G — or empty.";
+
+// A corrected counterparty clears its own error as it is typed: the field's
+// message, aria-invalid, and the status line when it still shows that same
+// message. Any other status message stays.
 spenderInput.addEventListener("input", () => {
 	const value = spenderInput.value.trim();
 	if (value === "" || looksLikeAccountId(value)) {
 		markValid(spenderInput, SPENDER_HINT, SPENDER_ERROR);
+		if (walletState.textContent === pageText(SPENDER_INVALID)) {
+			setWalletState("");
+		}
 	}
 	refreshRunButton();
 });
@@ -1052,10 +1063,8 @@ form.addEventListener("submit", async (event) => {
 
 	const spenderRaw = spenderInput.value.trim();
 	if (spenderRaw !== "" && !looksLikeAccountId(spenderRaw)) {
-		const message =
-			"The counterparty must be an account address — 56 characters beginning with G — or empty.";
-		markInvalid(spenderInput, SPENDER_ERROR, message);
-		setWalletState(message, "error");
+		markInvalid(spenderInput, SPENDER_ERROR, SPENDER_INVALID);
+		setWalletState(SPENDER_INVALID, "error");
 		return;
 	}
 	markValid(spenderInput, SPENDER_HINT, SPENDER_ERROR);
@@ -1139,15 +1148,26 @@ form.addEventListener("submit", async (event) => {
 			rpcUrl: TESTNET_RPC,
 			networkPassphrase: TESTNET_PASSPHRASE,
 		});
-		const held = await tokenBalance(target, signingAs);
 		const pair = `${contractId}:${signingAs}`;
 		// A confirmation binds exactly the click it was offered for. Even if
 		// the balance has changed or become unreadable since, that click runs
-		// the reads without signing or setting up a second account.
+		// the reads without signing or setting up a second account, so its
+		// balance read only informs: a failed one cannot stop the reads.
 		const confirmed = readsOnlyConfirmed === pair;
+		let held: bigint | undefined;
 		if (confirmed) {
 			readsOnlyConfirmed = "";
-		} else if (held === 0n) {
+			held = await tokenBalance(target, signingAs).catch(() => undefined);
+			if (held !== undefined && held > 0n) {
+				setWalletState(
+					`Running the reads only, as you confirmed. This wallet now holds ${held} of this token, so press Run again for a full run.`,
+					"ready",
+				);
+			}
+		} else {
+			held = await tokenBalance(target, signingAs);
+		}
+		if (!confirmed && held === 0n) {
 			readsOnlyConfirmed = pair;
 			report.hidden = true;
 			progress.textContent = "";

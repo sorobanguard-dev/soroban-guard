@@ -310,7 +310,11 @@ export async function spenderParty(
  * says it applied.
  */
 type ReturnOutcome =
-	| { readonly kind: "returned"; readonly amount: bigint }
+	| {
+			readonly kind: "returned";
+			readonly amount: bigint;
+			readonly discrepancy?: string;
+	  }
 	| {
 			readonly kind: "failed";
 			readonly failed: string;
@@ -329,28 +333,99 @@ interface AwaitingReturn {
 	readonly ownerBefore: bigint;
 }
 
-type ReturnState = { awaiting?: AwaitingReturn };
+/**
+ * What the cleanup owes across all its attempts: the units the temporary
+ * account held when the first transfer back was sent, and the wallet's
+ * balance just before it. Each attempt is judged against these, so a retry
+ * that moves its own share cannot hide units an earlier attempt lost.
+ */
+interface CleanupOrigin {
+	readonly owed: bigint;
+	readonly ownerBefore: bigint;
+}
+
+/**
+ * The temporary account's balance as last verified after a transfer back,
+ * and the ledger it was read at. A retry sends at most this much and reads
+ * no state older than this ledger.
+ */
+interface ConfirmedRemainder {
+	readonly remaining: bigint;
+	readonly ledger: number;
+}
+
+type ReturnState = {
+	awaiting?: AwaitingReturn;
+	origin?: CleanupOrigin;
+	confirmed?: ConfirmedRemainder;
+};
 
 interface ReturnVerification {
 	readonly kind: "done" | "unknown" | "short" | "remainder";
 	readonly returned?: bigint;
 	readonly failed?: string;
+	readonly discrepancy?: string;
+}
+
+const units = (amount: bigint): string =>
+	`${amount} unit${amount === 1n ? "" : "s"}`;
+
+/** The latest ledger a retry may read state from. */
+function readFloor(
+	soundness: Sep41Context["soundness"],
+	state: ReturnState,
+): number | undefined {
+	const settled = soundness.settledThrough;
+	const confirmed = state.confirmed?.ledger;
+	if (confirmed === undefined) {
+		return settled;
+	}
+	return settled === undefined ? confirmed : Math.max(settled, confirmed);
+}
+
+/**
+ * Judge an empty temporary account against what the whole cleanup owed:
+ * the wallet must have risen by exactly that much since before the first
+ * transfer back. Less is a shortfall no retry can recover; more means
+ * another transfer reached the wallet while the page was measuring.
+ */
+function settleEmpty(
+	origin: CleanupOrigin,
+	ownerNow: bigint,
+): ReturnVerification {
+	const credited = ownerNow - origin.ownerBefore;
+	if (credited < origin.owed) {
+		return {
+			kind: "short",
+			failed: `the temporary account is empty, so nothing is left to send back, but the wallet's balance rose by ${credited > 0n ? credited : 0n} of ${units(origin.owed)}`,
+		};
+	}
+	if (credited > origin.owed) {
+		return {
+			kind: "done",
+			returned: origin.owed,
+			discrepancy: `your wallet's balance rose by ${credited}, more than the ${units(origin.owed)} sent back, so another transfer reached it during the cleanup`,
+		};
+	}
+	return { kind: "done", returned: origin.owed };
 }
 
 /**
  * Check what actually happened to the units after a send-back settled:
  * the temporary account must be empty and the holder's balance must have
- * risen by the amount at or after the settlement ledger. A missing answer
- * leaves the transfer unverified without resending anything.
+ * risen by what the cleanup owed, at or after the settlement ledger and
+ * the last confirmed reading. A missing answer leaves the transfer
+ * unverified without resending anything.
  */
 async function verifyReturn(
 	server: rpc.Server,
 	request: RunRequest,
 	temporary: TemporarySpender,
 	soundness: Sep41Context["soundness"],
+	state: ReturnState,
 	awaiting: AwaitingReturn,
 ): Promise<ReturnVerification> {
-	const floor = soundness.settledThrough;
+	const floor = readFloor(soundness, state);
 	const [tempRead, ownerRead] = await Promise.all([
 		readBalanceAt(
 			server,
@@ -380,28 +455,30 @@ async function verifyReturn(
 		};
 	}
 	const remaining = tempRead.amount;
-	const credited = ownerRead.amount - awaiting.ownerBefore;
 	if (remaining < 0n) {
 		return {
 			kind: "unknown",
 			failed: `the token reports a balance of ${remaining} for the temporary account`,
 		};
 	}
+	state.confirmed = {
+		remaining,
+		ledger: Math.max(tempRead.ledger, ownerRead.ledger),
+	};
 	if (remaining === 0n) {
-		if (credited >= awaiting.amount) {
-			return { kind: "done", returned: awaiting.amount };
-		}
-		// Nothing is left to send: a retry would only read the same two
-		// balances again. The shortfall is reported, and the key dropped.
-		return {
-			kind: "short",
-			failed: `the temporary account is empty, so nothing is left to send back, but the wallet's balance rose by ${credited > 0n ? credited : 0n} of ${awaiting.amount} units`,
-		};
+		return settleEmpty(
+			state.origin ?? {
+				owed: awaiting.amount,
+				ownerBefore: awaiting.ownerBefore,
+			},
+			ownerRead.amount,
+		);
 	}
+	const credited = ownerRead.amount - awaiting.ownerBefore;
 	if (credited <= 0n && remaining >= awaiting.amount) {
 		return {
 			kind: "remainder",
-			failed: `the token accepted the transfer but left ${remaining} unit${remaining === 1n ? "" : "s"} in the temporary account`,
+			failed: `the token accepted the transfer but left ${units(remaining)} in the temporary account`,
 		};
 	}
 	const moved = awaiting.amount - remaining;
@@ -409,8 +486,8 @@ async function verifyReturn(
 		kind: "remainder",
 		failed:
 			moved > 0n && credited >= moved
-				? `the transfer moved ${moved} of ${awaiting.amount} unit${awaiting.amount === 1n ? "" : "s"} back; the temporary account still holds ${remaining}`
-				: `the temporary account still holds ${remaining} unit${remaining === 1n ? "" : "s"} and the wallet received ${credited > 0n ? credited : 0n} of ${awaiting.amount}`,
+				? `the transfer moved ${moved} of ${units(awaiting.amount)} back; the temporary account still holds ${remaining}`
+				: `the temporary account still holds ${units(remaining)} and the wallet received ${credited > 0n ? credited : 0n} of ${awaiting.amount}`,
 	};
 }
 
@@ -428,12 +505,19 @@ async function returnUnits(
 				request,
 				temporary,
 				soundness,
+				state,
 				state.awaiting,
 			);
 			if (verified.kind === "done") {
 				const returned = verified.returned ?? 0n;
 				state.awaiting = undefined;
-				return { kind: "returned", amount: returned };
+				return verified.discrepancy === undefined
+					? { kind: "returned", amount: returned }
+					: {
+							kind: "returned",
+							amount: returned,
+							discrepancy: verified.discrepancy,
+						};
 			}
 			if (verified.kind === "short") {
 				// The temporary account is empty: there is nothing a retry
@@ -446,7 +530,7 @@ async function returnUnits(
 				};
 			}
 			if (verified.kind === "remainder") {
-				// Confirmed remainder: the next attempt sends only what is
+				// Confirmed remainder: the next attempt sends at most what is
 				// still sitting in the temporary account.
 				state.awaiting = undefined;
 			}
@@ -458,7 +542,7 @@ async function returnUnits(
 				retryable: true,
 			};
 		}
-		const minLedger = soundness.settledThrough;
+		const minLedger = readFloor(soundness, state);
 		const tempRead = await readBalanceAt(
 			server,
 			request,
@@ -484,7 +568,20 @@ async function returnUnits(
 				retryable: false,
 			};
 		}
-		if (held <= 0n || temporary.party.signer === undefined) {
+		// A balance above the confirmed remainder is a change the page did
+		// not make: it is reported, and nothing more is sent than was owed.
+		const confirmed = state.confirmed;
+		if (confirmed !== undefined && held > confirmed.remaining) {
+			return {
+				kind: "failed",
+				failed: `the temporary account now reads ${units(held)}, more than the ${units(confirmed.remaining)} confirmed after the last transfer back, so nothing was sent`,
+				retryable: true,
+			};
+		}
+		if (
+			temporary.party.signer === undefined ||
+			(held === 0n && state.origin === undefined)
+		) {
 			return { kind: "returned", amount: 0n };
 		}
 		// The wallet's balance before the send-back is the baseline that
@@ -504,6 +601,28 @@ async function returnUnits(
 			};
 		}
 		const ownerBefore = ownerRead.amount;
+		if (held === 0n) {
+			// Nothing to send. After an earlier attempt, the units it left may
+			// have arrived since: the wallet is judged against the whole debt.
+			const settled = settleEmpty(
+				state.origin ?? { owed: 0n, ownerBefore },
+				ownerBefore,
+			);
+			return settled.kind === "short"
+				? {
+						kind: "failed",
+						failed: settled.failed ?? "the transfer back could not be verified",
+						retryable: false,
+					}
+				: settled.discrepancy === undefined
+					? { kind: "returned", amount: settled.returned ?? 0n }
+					: {
+							kind: "returned",
+							amount: settled.returned ?? 0n,
+							discrepancy: settled.discrepancy,
+						};
+		}
+		state.origin ??= { owed: held, ownerBefore };
 		const fresh = minLedger === undefined ? {} : { minLedger };
 		const sent = await submitWrite(
 			server,
@@ -854,7 +973,11 @@ function goneOn(
  * back to it, since its key lives nowhere but this tab.
  */
 export type Cleanup = (
-	| { readonly returned: bigint }
+	| {
+			readonly returned: bigint;
+			/** Something the wallet's balance showed that the send-back did not explain. */
+			readonly discrepancy?: string;
+	  }
 	| {
 			readonly failed: string;
 			/** The transaction this waits on, whose outcome is open. */
@@ -1212,7 +1335,9 @@ export async function runChecks(
 			returnState,
 		);
 		if (outcome.kind === "returned") {
-			return { returned: outcome.amount };
+			return outcome.discrepancy === undefined
+				? { returned: outcome.amount }
+				: { returned: outcome.amount, discrepancy: outcome.discrepancy };
 		}
 		if (outcome.kind === "pending") {
 			const { transfer, amount, ownerBefore } = outcome;

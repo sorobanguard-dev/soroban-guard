@@ -68,6 +68,18 @@ describe("conformance table", () => {
 	});
 });
 
+describe("fromReport keeps a write's transactions", () => {
+	it("carries the transaction and the confirming approval's transaction", () => {
+		const recorded = set.results.find(
+			(result) => result.evidence?.confirmTxHash !== undefined,
+		);
+		expect(recorded).toBeDefined();
+		const cell = fromReport(COLUMN, set).cells[recorded?.id ?? ""];
+		expect(cell?.txHash).toBe(recorded?.evidence?.txHash);
+		expect(cell?.confirmTxHash).toBe(recorded?.evidence?.confirmTxHash);
+	});
+});
+
 describe("fromReport refuses a report it could misstate", () => {
 	it("a report for a different contract", () => {
 		expect(() =>

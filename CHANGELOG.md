@@ -47,10 +47,19 @@ log, not here.
   setup still links to it.
 - After a browser run, the send-back from the temporary second account is
   confirmed by reading both balances. A send-back the token accepted
-  without moving the units, or that cannot be verified, keeps the retry,
-  and a retry sends only what is still there. When the temporary account
-  is empty but the wallet was credited less, the cleanup ends and reports
-  the shortfall.
+  without moving the units, or that cannot be verified, keeps the retry.
+  A retry sends at most the remainder last confirmed, ignores balance
+  reads older than that confirmation, and reports a balance that rose
+  instead of sending it. The cleanup is judged against what the temporary
+  account held when it began: when that account is empty but the wallet
+  was credited less over all attempts, the cleanup ends and reports the
+  shortfall, and a credit larger than what was sent back is reported too.
+- A confirmed reads-only click runs even when the balance request fails,
+  and says so when the wallet's balance changed since the prompt.
+- Correcting the counterparty field also clears its error from the status
+  line.
+- A check hint that names `OWNER_SECRET` is reworded for the browser up to
+  the end of its own clause, so advice that follows it stays.
 - The recorded results page links a confirming approval's transaction as
   well as the first one.
 - The homepage describes exit code 2 and SKIPPED as incomplete evidence or
@@ -68,7 +77,8 @@ log, not here.
   overwrites any standing allowance, and that a named counterparty, which
   cannot sign on the page, may keep up to 2 units of spending authority for
   17,280 ledgers because the expiry test cannot run. It recommends a
-  spender you control, then checking or revoking the grant afterwards.
+  spender you control, then checking the grant afterwards or revoking it
+  with a wallet-signed `approve` of 0.
 - A hint for a check that needs a second signing account says, in a
   signed run, to leave the counterparty field empty so the page supplies
   one, and in a reads-only run that the page cannot supply one; both

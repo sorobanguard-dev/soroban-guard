@@ -103,6 +103,17 @@ describe("forBrowser", () => {
 			forBrowser("set OWNER_SECRET to an account that holds the token"),
 		).toBe("connect a wallet that holds this token");
 	});
+
+	// The rewrite covers the setting's own clause, so advice after it stays.
+	it("keeps the sentence that follows a set OWNER_SECRET clause", () => {
+		const hint = "set OWNER_SECRET to the holder. Run the check again after.";
+		expect(forBrowser(hint)).toBe(
+			"connect a wallet that holds this token. Run the check again after.",
+		);
+		expect(forBrowser(hint, { readsOnly: true })).toBe(
+			"This run was reads only. Use a funded holder for a signed run. Run the check again after.",
+		);
+	});
 });
 
 describe("explainFailure", () => {
