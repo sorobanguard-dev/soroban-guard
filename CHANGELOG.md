@@ -15,6 +15,11 @@ log, not here.
 
 ## [Unreleased]
 
+### Changed
+
+- `semver` is pinned to 7.8.6 through a workspace override, for
+  GHSA-rfgr-cjwv-66j6 in the website's wallet dependency.
+
 ## [0.5.3] — 2026-12-11
 
 ### Added
