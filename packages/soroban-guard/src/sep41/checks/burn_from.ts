@@ -137,8 +137,9 @@ export const burnFromCheck = {
 				if (beforeBase.kind === "missing") {
 					const thrown = readErrors([ownerSettled, spenderSettled]);
 					return unverifiable(
-						`${beforeBase.detail}; cannot establish a before state to compare against${thrown === undefined ? "" : ` (thrown: ${thrown})`}`,
+						`${beforeBase.detail}; cannot establish a before state to compare against`,
 						elapsed(),
+						thrown === undefined ? {} : { error: thrown },
 					);
 				}
 				const beforeOwnerAmount = valueFrom(beforeBase, "holder").amount;
@@ -246,8 +247,9 @@ export const burnFromCheck = {
 					if (refreshed.kind === "missing") {
 						const thrown = readErrors([refreshedOwner, refreshedSpender]);
 						return unverifiable(
-							`the setup approval applied, but the balances cannot be read afterwards: ${refreshed.detail}${thrown === undefined ? "" : ` (thrown: ${thrown})`}`,
+							`the setup approval applied, but the balances cannot be read afterwards: ${refreshed.detail}`,
 							elapsed(),
+							thrown === undefined ? {} : { error: thrown },
 						);
 					}
 					holderBaseline = valueFrom(refreshed, "holder").amount;
@@ -284,8 +286,11 @@ export const burnFromCheck = {
 						);
 					}
 					return unverifiable(
-						`${beforeAllowance.detail}; allowance unreadable after the setup approval`,
+						setupReceipt === undefined
+							? `${beforeAllowance.detail}; the standing allowance could not be read again before the spend`
+							: `${beforeAllowance.detail}; allowance unreadable after the setup approval`,
 						elapsed(),
+						allowanceSettled.error,
 					);
 				}
 				const grantedAllowance = beforeAllowance.amount;

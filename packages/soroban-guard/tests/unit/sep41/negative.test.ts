@@ -294,3 +294,35 @@ describe("unauthorizedTransferFromCheck", () => {
 		expect(result.layer).toBe("interface");
 	});
 });
+
+/** A server whose read number `at` throws, the rest answered in order. */
+function throwingAt(
+	responses: Parameters<typeof sequencedServer>[0],
+	at: number,
+) {
+	const server = sequencedServer(responses);
+	const inner = server.simulateTransaction.bind(server);
+	let reads = 0;
+	vi.spyOn(server, "simulateTransaction").mockImplementation(async (tx) => {
+		reads += 1;
+		if (reads === at) {
+			throw new Error("Request failed: ECONNREFUSED");
+		}
+		return inner(tx);
+	});
+	return server;
+}
+
+const once = (text: string, part: string): number =>
+	text.split(part).length - 1;
+
+describe("unauthorizedTransferFromCheck with a thrown balance read", () => {
+	it("names the error once when the holder's read throws", async () => {
+		const result = await unauthorizedTransferFromCheck.run(
+			ctxWith(throwingAt([okResponse(0n), okResponse(5n)], 2)),
+		);
+		expect(result.status).toBe("UNVERIFIABLE");
+		expect(once(result.actual, "ECONNREFUSED")).toBe(1);
+		expect(result.evidence.error).toContain("ECONNREFUSED");
+	});
+});

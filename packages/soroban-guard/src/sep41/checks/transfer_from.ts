@@ -123,8 +123,9 @@ export const transferFromCheck = {
 				if (beforeBase.kind === "missing") {
 					const thrown = readErrors([ownerSettled, spenderSettled]);
 					return unverifiable(
-						`${beforeBase.detail}; cannot establish a before state to compare against${thrown === undefined ? "" : ` (thrown: ${thrown})`}`,
+						`${beforeBase.detail}; cannot establish a before state to compare against`,
 						elapsed(),
+						thrown === undefined ? {} : { error: thrown },
 					);
 				}
 				const beforeOwnerAmount = valueFrom(beforeBase, "holder").amount;
@@ -202,43 +203,44 @@ export const transferFromCheck = {
 						);
 					}
 					setupReceipt = { txHash: approval.txHash, ledger: approval.ledger };
-					if (!native) {
-						// Both parties are read again: the approval moved a ledger
-						// forward, so the pre-setup balances may no longer describe
-						// who holds what, and the next write would be credited with
-						// a change setup caused.
-						const refreshedOwner = await settleRead(
-							readBalance(ctx, owner.address),
+					// Both parties are read again: the approval moved a ledger
+					// forward, so the pre-setup balances may no longer describe
+					// who holds what, and the next write would be credited with
+					// a change setup caused. Native XLM measures the spend from
+					// settled metadata instead, but its holder must still be
+					// able to afford it.
+					const refreshedOwner = await settleRead(
+						readBalance(ctx, owner.address),
+					);
+					const refreshedSpender = await settleRead(
+						readBalance(ctx, spender.address),
+					);
+					const refreshed = baselines({
+						holder: refreshedOwner.read,
+						recipient: refreshedSpender.read,
+					});
+					if (refreshed.kind === "defect") {
+						return failed(
+							`${refreshed.detail}; the before state cannot be trusted`,
+							elapsed(),
+							refreshed.error === "" ? {} : { error: refreshed.error },
 						);
-						const refreshedSpender = await settleRead(
-							readBalance(ctx, spender.address),
+					}
+					if (refreshed.kind === "missing") {
+						const thrown = readErrors([refreshedOwner, refreshedSpender]);
+						return unverifiable(
+							`the setup approval applied, but the balances cannot be read afterwards: ${refreshed.detail}`,
+							elapsed(),
+							thrown === undefined ? {} : { error: thrown },
 						);
-						const refreshed = baselines({
-							holder: refreshedOwner.read,
-							recipient: refreshedSpender.read,
-						});
-						if (refreshed.kind === "defect") {
-							return failed(
-								`${refreshed.detail}; the before state cannot be trusted`,
-								elapsed(),
-								refreshed.error === "" ? {} : { error: refreshed.error },
-							);
-						}
-						if (refreshed.kind === "missing") {
-							const thrown = readErrors([refreshedOwner, refreshedSpender]);
-							return unverifiable(
-								`the setup approval applied, but the balances cannot be read afterwards: ${refreshed.detail}${thrown === undefined ? "" : ` (thrown: ${thrown})`}`,
-								elapsed(),
-							);
-						}
-						holderBaseline = valueFrom(refreshed, "holder").amount;
-						spenderBaseline = valueFrom(refreshed, "recipient").amount;
-						if (holderBaseline < MOVE_AMOUNT) {
-							return unverifiable(
-								`holder has ${holderBaseline} after the setup approval, nothing to transfer`,
-								elapsed(),
-							);
-						}
+					}
+					holderBaseline = valueFrom(refreshed, "holder").amount;
+					spenderBaseline = valueFrom(refreshed, "recipient").amount;
+					if (holderBaseline < MOVE_AMOUNT) {
+						return unverifiable(
+							`holder has ${holderBaseline} after the setup approval, nothing to transfer`,
+							elapsed(),
+						);
 					}
 				}
 
@@ -267,8 +269,11 @@ export const transferFromCheck = {
 						);
 					}
 					return unverifiable(
-						`${beforeAllowance.detail}; allowance unreadable after the setup approval`,
+						setupReceipt === undefined
+							? `${beforeAllowance.detail}; the standing allowance could not be read again before the spend`
+							: `${beforeAllowance.detail}; allowance unreadable after the setup approval`,
 						elapsed(),
+						allowanceSettled.error,
 					);
 				}
 				const grantedAllowance = beforeAllowance.amount;

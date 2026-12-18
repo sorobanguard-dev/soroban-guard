@@ -202,6 +202,67 @@ describe("burnFromCheck", () => {
 		expect(result.actual).toContain("allowance 0, expected -1");
 	});
 
+	// Without approve() in the spec no grant can be made, so the check must
+	// stop before it sends one: a blind call would probe a member the spec
+	// says is absent.
+	it("sends no approval when the spec declares no approve()", async () => {
+		const submit = stubSubmit(APPLIED);
+		const result = await burnFromCheck.run({
+			...writeCtx(
+				sequencedServer([okResponse(100n), okResponse(5n), okResponse(0n)]),
+			),
+			specFunctions: ["balance", "allowance", "burn_from"],
+		});
+		expect(result.status).toBe("UNVERIFIABLE");
+		expect(result.actual).toContain("declares no approve()");
+		expect(submit).not.toHaveBeenCalled();
+	});
+
+	// A sufficient standing grant needs no approve(), so its absence from
+	// the spec does not stop the spend.
+	it("spends a standing grant when the spec declares no approve()", async () => {
+		const submit = stubSubmit(APPLIED);
+		await burnFromCheck.run({
+			...writeCtx(
+				sequencedServer([
+					okResponse(100n),
+					okResponse(5n),
+					okResponse(1n),
+					okResponse(1n),
+				]),
+			),
+			specFunctions: ["balance", "allowance", "burn_from"],
+		});
+		expect(submit).toHaveBeenCalledOnce();
+		expect(submit.mock.calls[0]?.[1].method).toBe("burn_from");
+	});
+
+	// A standing grant needed no approval, so a read that fails before the
+	// spend is not "after the setup approval": no such transaction exists.
+	it("names no setup approval when a standing allowance cannot be re-read", async () => {
+		const submit = stubSubmit(APPLIED);
+		let reads = 0;
+		const server = sequencedServer([
+			okResponse(100n),
+			okResponse(5n),
+			okResponse(1n),
+		]);
+		const inner = server.simulateTransaction.bind(server);
+		vi.spyOn(server, "simulateTransaction").mockImplementation(async (tx) => {
+			reads += 1;
+			if (reads === 4) {
+				throw new Error("Request failed: ECONNREFUSED");
+			}
+			return inner(tx);
+		});
+		const result = await burnFromCheck.run(writeCtx(server));
+		expect(result.status).toBe("UNVERIFIABLE");
+		expect(result.actual).not.toContain("setup approval");
+		expect(result.actual).toContain("standing allowance");
+		expect(result.evidence.error).toContain("ECONNREFUSED");
+		expect(submit).not.toHaveBeenCalled();
+	});
+
 	// The header promises the spender pays nothing. A contract that debited
 	// it alongside the holder would be double-spending.
 	// Two allowance reads disagreeing are described as what was seen: a
@@ -332,5 +393,86 @@ describe("burnFromCheck", () => {
 		const result = await burnFromCheck.run(ctx);
 		expect(result.status).toBe("UNVERIFIABLE");
 		expect(result.actual).toContain("reached the ledger and failed there");
+	});
+});
+
+/** A server whose read number `at` throws, the rest answered in order. */
+function throwingAt(
+	responses: Parameters<typeof sequencedServer>[0],
+	at: number,
+) {
+	const server = sequencedServer(responses);
+	const inner = server.simulateTransaction.bind(server);
+	let reads = 0;
+	vi.spyOn(server, "simulateTransaction").mockImplementation(async (tx) => {
+		reads += 1;
+		if (reads === at) {
+			throw new Error("Request failed: ECONNREFUSED");
+		}
+		return inner(tx);
+	});
+	return server;
+}
+
+const once = (text: string, part: string): number =>
+	text.split(part).length - 1;
+
+// A thrown read's text is its no-answer detail, so the verdict names it
+// once and the evidence keeps it, rather than repeating it as "(thrown: …)".
+describe("burnFromCheck with a thrown balance read", () => {
+	it("names the error once when a before read throws", async () => {
+		const result = await burnFromCheck.run(
+			writeCtx(throwingAt([okResponse(5n)], 1)),
+		);
+		expect(result.status).toBe("UNVERIFIABLE");
+		expect(once(result.actual, "ECONNREFUSED")).toBe(1);
+		expect(result.evidence.error).toContain("ECONNREFUSED");
+	});
+
+	it("names the error once when a read after the setup approval throws", async () => {
+		stubSubmit(APPLIED);
+		const result = await burnFromCheck.run(
+			writeCtx(
+				throwingAt(
+					[okResponse(100n), okResponse(5n), okResponse(0n), okResponse(5n)],
+					4,
+				),
+			),
+		);
+		expect(result.status).toBe("UNVERIFIABLE");
+		expect(result.actual).toContain("cannot be read afterwards");
+		expect(once(result.actual, "ECONNREFUSED")).toBe(1);
+		expect(result.evidence.error).toContain("ECONNREFUSED");
+	});
+});
+
+// The regression the drained-holder guard prevents: a correct refusal of an
+// unaffordable spend used to be blamed on the contract. With the guard the
+// spend is never sent.
+describe("burnFromCheck when the setup approval drains the holder", () => {
+	it("does not send or blame a spend the holder can no longer afford", async () => {
+		const submit = vi
+			.spyOn(invoke, "submitWrite")
+			.mockResolvedValueOnce(APPLIED)
+			.mockResolvedValueOnce(rejected("HostError: Error(Contract, #10)"));
+		const result = await burnFromCheck.run(
+			writeCtx(
+				sequencedServer([
+					okResponse(10n), // holder before
+					okResponse(5n), // spender before
+					okResponse(0n), // allowance: setup needed
+					okResponse(0n), // holder after setup: drained
+					okResponse(5n), // spender after setup
+					okResponse(1n), // allowance after setup
+					okResponse(0n),
+					okResponse(5n),
+					okResponse(1n),
+				]),
+			),
+		);
+		expect(result.status).toBe("UNVERIFIABLE");
+		expect(result.actual).toContain("after the setup approval");
+		expect(result.evidence.setupTxHash).toBe(APPLIED.txHash);
+		expect(submit).toHaveBeenCalledOnce();
 	});
 });

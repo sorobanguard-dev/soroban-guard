@@ -8,7 +8,7 @@ import type { CheckResult } from "../../core/types.ts";
 import type { Sep41Context } from "../context.ts";
 import { submitCheckWrite } from "../write.ts";
 import { assessNativeTransfer } from "./native-xlm.ts";
-import { type QuantityRead, readBalance } from "./quantity.ts";
+import { type QuantityRead, readBalance, settleRead } from "./quantity.ts";
 import {
 	inconclusiveResult,
 	type RefusalWording,
@@ -241,32 +241,14 @@ function buildNoOpCheck(variant: NoOpVariant) {
 			}
 			let recipientAfter: bigint | null = null;
 			if (recipientBefore !== null) {
-				let read: QuantityRead;
-				try {
-					read = await readBalance(ctx, variant.recipient(ctx.parties));
-				} catch (error) {
-					return {
-						...variant.meta,
-						status: "UNVERIFIABLE",
-						expected: variant.expected,
-						actual: `the call was accepted and the holder held at ${before.amount}, but the recipient's balance could not be read, so it is unknown whether value appeared there`,
-						evidence: {
-							before: {
-								holder: `${before.amount}`,
-								recipient: `${recipientBefore}`,
-							},
-							// Keep the recipient label from the before evidence.
-							after: {
-								holder: `${after.amount}`,
-								recipient: "unreadable",
-							},
-							txHash: reading.txHash,
-							ledger: reading.ledger,
-							error: errorText(error),
-						},
-						durationMs: elapsed(),
-					};
-				}
+				// A thrown read is no answer, judged like any other: a holder
+				// that moved is still the finding.
+				const settled = await settleRead(
+					readBalance(ctx, variant.recipient(ctx.parties)),
+				);
+				const read = settled.read;
+				const readError =
+					settled.error === undefined ? {} : { error: settled.error };
 				if (read.kind === "defect") {
 					return failed(
 						after.amount === before.amount
@@ -304,6 +286,7 @@ function buildNoOpCheck(variant: NoOpVariant) {
 							},
 							txHash: reading.txHash,
 							ledger: reading.ledger,
+							...readError,
 						},
 					);
 				}
@@ -324,6 +307,7 @@ function buildNoOpCheck(variant: NoOpVariant) {
 							},
 							txHash: reading.txHash,
 							ledger: reading.ledger,
+							...readError,
 						},
 						durationMs: elapsed(),
 					};

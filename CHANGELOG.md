@@ -43,14 +43,25 @@ log, not here.
   CLI warns, and the checks that need that account report it.
 - The terminal report keeps a transaction hash on one line when it does
   not fit beside the row, so it can be copied whole at 80 columns.
-- A proven balance or allowance mismatch, including a negative after-read,
-  stays a FAIL when another after-read fails in the same check; it used to
-  become UNVERIFIABLE.
+- A proven balance or allowance mismatch, including the run's first
+  negative after-read, stays a FAIL when another after-read fails in the
+  same check; it used to become UNVERIFIABLE. This includes
+  `sep41-transfer-zero-amount` when the recipient's after-read throws and
+  the holder's balance moved. Later negative reads in the same run stay
+  UNVERIFIABLE, so one negative balance is reported once.
 - `transfer_from` and `burn_from` read the balances and allowance again
-  after their setup approval, and report UNVERIFIABLE with the setup
-  receipt when the spend is no longer affordable, instead of failing a
-  correct refusal. A standing allowance that lapses before the spend is
-  described as such rather than blamed on an approval that was never sent.
+  after their setup approval, native XLM included, and report UNVERIFIABLE
+  with the setup receipt when the spend is no longer affordable, instead of
+  failing a correct refusal. A standing allowance that lapses, or cannot be
+  read again, before the spend is described as such rather than blamed on
+  an approval that was never sent.
+- A balance read that throws is named once in `sep41-transfer_from`,
+  `sep41-burn_from` and `sep41-transfer_from-unauthorized`, with the error
+  in the evidence, instead of repeating it as "(thrown: …)".
+- When `transfer_from-expired` sees a refused spend after the deadline but
+  `allowance()` still reports a positive amount, the PASS says so. SEP-41
+  says an expired entry should read as 0; the note does not change the
+  verdict.
 - A check that depends on a method the contract does not declare reports
   UNVERIFIABLE without calling it; the missing method keeps its own
   NOT_IMPLEMENTED row.

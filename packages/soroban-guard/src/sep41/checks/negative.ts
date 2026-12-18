@@ -151,6 +151,7 @@ export const unauthorizedTransferFromCheck = {
 			return unverifiable(
 				`${allowance.detail}; cannot establish that the spender is unauthorized`,
 				elapsed(),
+				thrown === undefined ? {} : { error: thrown },
 			);
 		}
 		if (allowance.amount > 0n) {
@@ -164,8 +165,9 @@ export const unauthorizedTransferFromCheck = {
 		// not exist proves nothing about permission.
 		if (holding.kind !== "value") {
 			return unverifiable(
-				`${holding.detail}; cannot establish that there is anything to take${thrown === undefined ? "" : ` (thrown: ${thrown})`}`,
+				`${holding.detail}; cannot establish that there is anything to take`,
 				elapsed(),
+				thrown === undefined ? {} : { error: thrown },
 			);
 		}
 		if (holding.amount < ATTEMPT_AMOUNT) {

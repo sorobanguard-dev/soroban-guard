@@ -306,6 +306,32 @@ describe("zeroAmountTransferCheck", () => {
 		).toContain("unreadable");
 	});
 
+	// A thrown recipient read is no answer, like any other unreadable one:
+	// a holder that moved on a zero transfer is the finding either way.
+	it("FAILs on a moved holder when the recipient after-read throws", async () => {
+		stubSubmit(APPLIED);
+		let reads = 0;
+		const server = sequencedServer([
+			okResponse(100n),
+			okResponse(7n),
+			okResponse(99n),
+		]);
+		const inner = server.simulateTransaction.bind(server);
+		vi.spyOn(server, "simulateTransaction").mockImplementation(async (tx) => {
+			reads += 1;
+			if (reads === 4) {
+				throw new Error("Request failed: ECONNREFUSED");
+			}
+			return inner(tx);
+		});
+		const result = await zeroAmountTransferCheck.run(writeCtx(server));
+		expect(result.status).toBe("FAIL");
+		expect(result.actual).toContain("moved from 100 to 99");
+		expect(result.actual).not.toContain("held at 100");
+		expect(result.evidence.txHash).toBe("abc123");
+		expect(result.evidence.error).toContain("ECONNREFUSED");
+	});
+
 	// Zero moves nothing even against an empty holder, so unlike the other
 	// negative checks this one needs no minimum balance.
 	it("still assesses a holder with nothing", async () => {
