@@ -173,4 +173,34 @@ describe("freighterSigner", () => {
 			).rejects.toThrow(`Varial signed as ${OTHER}`);
 		},
 	);
+
+	// A signature that does not say who signed cannot be checked, so it is
+	// refused rather than trusted: the run would otherwise measure one
+	// account while another signs.
+	it.each([
+		["signTransaction", undefined],
+		["signTransaction", ""],
+		["signTransaction", null],
+		["signAuthEntry", undefined],
+		["signAuthEntry", ""],
+	] as const)(
+		"%s refuses a signature that names no signer (%s)",
+		async (method, signerAddress) => {
+			if (method === "signTransaction") {
+				api.signTransaction.mockResolvedValue({
+					signedTxXdr: "AAAA",
+					signerAddress,
+				} as never);
+			} else {
+				api.signAuthEntry.mockResolvedValue({
+					signedAuthEntry: "AAAA",
+					signerAddress,
+				} as never);
+			}
+			const { freighterSigner, WalletError } = await load();
+			const signing = freighterSigner(OWNER, PASSPHRASE)[method]("x");
+			await expect(signing).rejects.toBeInstanceOf(WalletError);
+			await expect(signing).rejects.toThrow("did not say which account signed");
+		},
+	);
 });

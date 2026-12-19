@@ -127,12 +127,19 @@ describe("burnCheck", () => {
 	});
 
 	it("is UNVERIFIABLE when the burn is refused by trustline policy", async () => {
-		stubSubmit(rejected("trustline entry is missing for account G..."));
+		stubSubmit({
+			kind: "rejected",
+			diagnostics: "trustline entry is missing for account G...",
+			reason: "trustline entry is missing for account G...",
+			settled: false,
+			simulationLedger: 322,
+		});
 		const result = await burnCheck.run(
 			writeCtx(sequencedServer([okResponse(100n)])),
 		);
 		expect(result.status).toBe("UNVERIFIABLE");
 		expect(result.actual).toContain("trustline policy");
+		expect(result.evidence.ledger).toBe(322);
 	});
 
 	/**

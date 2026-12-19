@@ -41,6 +41,12 @@ export function evidenceLines(
 	if (evidence.ledger !== undefined) {
 		lines.push(`ledger: ${evidence.ledger}`);
 	}
+	if (evidence.setupTxHash !== undefined && evidence.setupTxHash !== "") {
+		lines.push(`setup tx: ${evidence.setupTxHash}`);
+	}
+	if (evidence.setupLedger !== undefined) {
+		lines.push(`setup ledger: ${evidence.setupLedger}`);
+	}
 	if (evidence.confirmTxHash !== undefined && evidence.confirmTxHash !== "") {
 		lines.push(`confirm tx: ${evidence.confirmTxHash}`);
 	}

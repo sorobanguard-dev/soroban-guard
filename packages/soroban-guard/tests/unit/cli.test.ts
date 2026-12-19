@@ -215,7 +215,7 @@ describe("cli arguments", () => {
 		expect(out).toMatch(/^usage: soroban-guard <contract-id>/);
 		// The tail proves the piped write drained instead of exiting early.
 		expect(out.trimEnd()).toMatch(
-			/Exit codes: 0 conformant, 1 finding, 2 no verdict reached\.$/,
+			/Exit codes: 0 conformant, 1 finding, 2 evidence incomplete or the run could not finish\.$/,
 		);
 	});
 
@@ -328,6 +328,45 @@ describe("cli arguments", () => {
 		// No valid format was selected, so the error stays plain text.
 		expect(out).toBe("");
 		expect(err).toMatch(/invalid --format \(expected text, md, json\)/);
+	});
+
+	// Terminal text strips control characters (newline, ESC, bidi overrides)
+	// from redacted errors written to stderr, so one check's error cannot
+	// split across lines or swallow the next. JSON output stays JSON-encoded.
+	it("strips control characters from a plain fatal error", () => {
+		const source = `
+			import { rpc } from ${JSON.stringify(import.meta.resolve("@stellar/stellar-sdk"))};
+			rpc.Server.prototype.getContractInstance = async () => {
+				throw new Error("rpc said: line one\\nline two\\u001B[31m");
+			};
+		`;
+		const preload = `data:text/javascript;base64,${Buffer.from(source).toString("base64")}`;
+		const { code, out, err } = run([CONTRACT], {}, preload);
+		expect(code).toBe(2);
+		expect(out).toBe("");
+		expect(err).toContain(
+			"cannot prepare run: rpc said: line one line two [31m",
+		);
+		expect(err).not.toContain("\u001B");
+		expect(err.trimEnd().split("\n")).toHaveLength(1);
+	});
+
+	it("keeps a JSON error JSON-encoded when it carries control characters", () => {
+		const source = `
+			import { rpc } from ${JSON.stringify(import.meta.resolve("@stellar/stellar-sdk"))};
+			rpc.Server.prototype.getContractInstance = async () => {
+				throw new Error("rpc said: line one\\nline two\\u001B[31m");
+			};
+		`;
+		const preload = `data:text/javascript;base64,${Buffer.from(source).toString("base64")}`;
+		const { code, out, err } = run([CONTRACT, "--format", "json"], {}, preload);
+		expect(code).toBe(2);
+		expect(err).toBe("");
+		expect(out).toContain("\\n");
+		expect(out).toContain("\\u001b");
+		const parsed = JSON.parse(out) as { error: string };
+		expect(parsed.error).toContain("\n");
+		expect(parsed.error).toContain("\u001B");
 	});
 
 	// A secret pasted into the wrong slot must not reach scrollback or CI
@@ -531,6 +570,52 @@ describe.each(["OWNER", "SPENDER"])("cli %s keys", (role) => {
 });
 
 describe("cli write consent", () => {
+	// Funding the spender can fail where no faucet exists. That costs the
+	// four checks the spender signs, not the run: the rest still report.
+	it("still reports when the spender cannot be funded", () => {
+		const source = `
+			import { Keypair, rpc, SorobanDataBuilder, xdr } from ${JSON.stringify(import.meta.resolve("@stellar/stellar-sdk"))};
+			const xdrOf = (key) => { try { return key.toXDR("base64"); } catch { return xdr.LedgerKey.toXDR(key).toString("base64"); } };
+			const spender = xdrOf(xdr.LedgerKey.account(new xdr.LedgerKeyAccount({ accountId: Keypair.fromSecret(process.env.SPENDER_SECRET).xdrPublicKey() })));
+			rpc.Server.prototype.getContractInstance = async () => ({ executable: xdr.ContractExecutable.contractExecutableStellarAsset() });
+			rpc.Server.prototype.getLedgerEntry = async (key) => {
+				if (xdrOf(key) === spender) throw new Error("failed to find an entry for key");
+				return { val: { type: "account", account: { seqNum: 1n } }, lastModifiedLedgerSeq: 5 };
+			};
+			rpc.Server.prototype.fundAddress = async () => { throw new Error("No friendbot URL configured\\nfor current network\\u001B[31m"); };
+			rpc.Server.prototype.simulateTransaction = async () => ({
+				_parsed: true, latestLedger: 100, events: [], transactionData: new SorobanDataBuilder(),
+				result: { retval: xdr.ScVal.scvVoid() },
+			});
+		`;
+		const preload = `data:text/javascript;base64,${Buffer.from(source).toString("base64")}`;
+		const { out, err } = run(
+			[
+				CONTRACT,
+				"--format",
+				"json",
+				"--rpc-url",
+				"https://mainnet.sorobanrpc.com",
+				"--passphrase",
+				Networks.PUBLIC,
+				"--allow-non-testnet-write",
+			],
+			{
+				OWNER_SECRET: Keypair.random().secret(),
+				SPENDER_SECRET: Keypair.random().secret(),
+			},
+			preload,
+		);
+		const report = JSON.parse(out);
+		expect(report.schema).toBe("soroban-guard/report@1");
+		expect(report.summary.total).toBe(16);
+		expect(err).toContain(
+			"warning: the spender account could not be funded (No friendbot URL configured for current network [31m)",
+		);
+		expect(err).not.toContain("\u001B");
+		expect(err.trimEnd().split("\n")).toHaveLength(1);
+	});
+
 	// Funding creates an account, which is a write. A read-only run outside
 	// the write-safe networks must not ask any faucet for one; when the
 	// holder does not exist it says how to name one that does.

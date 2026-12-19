@@ -34,6 +34,7 @@ import {
 	ISSUER_SENTINEL_BALANCE,
 	isDeclared,
 	notImplemented,
+	refusalEvidence,
 	verdictHelpers,
 } from "./shared.ts";
 
@@ -197,7 +198,7 @@ export const negativeAmountTransferCheck = {
 						holder: `${holder.amount}`,
 						recipient: `${recipient.amount}`,
 					},
-					error: reading.diagnostics,
+					...refusalEvidence(reading.diagnostics, reading.simulationLedger),
 				},
 				durationMs: elapsed(),
 			};

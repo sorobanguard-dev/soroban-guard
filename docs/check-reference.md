@@ -291,6 +291,16 @@ the deadline leaves every approval permanent: a spender authorized once
 can return later and spend again. No read distinguishes the two, because
 `allowance()` returns the amount alone and never the ledger it dies at.
 
+It reads the standing allowance first. A grant already in place could
+stand in for the short one: a token that ignores `approve` would leave it
+there, and the spend after the wait would use it. So the check approves an
+amount the read-back can tell apart: 1, or 2 when a grant of 1 is already
+standing. It goes on only when the read-back equals that amount, and
+reports UNVERIFIABLE when it does not. A token that adds to a standing 0,
+or caps at or above the requested amount, reads back the same as a
+correct one, so the check cannot tell those apart. It also assumes nothing
+else changes the allowance between the standing read and the spend.
+
 Every read after the wait, and the spend's simulation, comes from the
 ledger the wait observed or a later one. A refusal counts only when one
 ledger shows the spend refused by the contract, the holder holding enough
@@ -300,10 +310,19 @@ together, and again when the answers come from different ledgers, up to
 four times; otherwise the check reports UNVERIFIABLE. A spend that
 succeeds reports FAIL.
 
+The spend's refusal is the verdict. If `allowance()` still reports a
+positive amount after the deadline, the result says so, but it stays PASS:
+SEP-41 says an expired entry "should be treated as a 0 amount allowance",
+and `should` is not a MUST this check gates on. The clause under test is
+`transfer_from`'s refusal, and failing the getter here would accuse the
+contract of something this check did not set out to prove. The amount is
+kept in the sentence and in the `allowance` evidence field.
+
 The only check that creates the condition it tests, and the only one that
-waits on wall-clock time — roughly half a minute, bounded at 60 seconds. A network
-that does not advance reports UNVERIFIABLE rather than hanging. Its grant
-is deliberately **not** recorded in the run's allowance registry: that
+waits on wall-clock time — roughly half a minute. The 60-second budget covers
+the polling, and one ledger request may still be in flight when it ends, so a
+network that does not advance reports UNVERIFIABLE rather than hanging. Its
+grant is deliberately **not** recorded in the run's allowance registry: that
 registry means "fresh, so a refusal is the contract's answer", which is
 the opposite of a grant built to lapse. Needs both keys, a funded holder,
 and non-issuer parties. Runs last, so its wait delays nothing else.

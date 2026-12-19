@@ -207,6 +207,48 @@ export const SETTLED_FAILURE_ACTUAL =
 	"the write reached the ledger and failed there rather than being refused by the contract; the cause is not recoverable from the response";
 
 /**
+ * Evidence for a refusal. A refusal has no transaction hash, so the ledger
+ * the simulation saw it at is what places it in time; it is recorded when
+ * the RPC reported one.
+ */
+export function refusalEvidence(
+	diagnostics: string,
+	simulationLedger?: number,
+): CheckResult["evidence"] {
+	return simulationLedger === undefined
+		? { error: diagnostics }
+		: { error: diagnostics, ledger: simulationLedger };
+}
+
+/** The receipt of a setup approval that landed. */
+export interface SetupReceipt {
+	readonly txHash: string;
+	readonly ledger: number;
+}
+
+/**
+ * A result reached after a setup approval landed, with that approval's
+ * receipt in `setupTxHash` and `setupLedger`. The result's own `txHash`
+ * and `ledger` keep describing the measured operation.
+ */
+export function withSetupReceipt(
+	result: CheckResult,
+	receipt: SetupReceipt | undefined,
+): CheckResult {
+	if (receipt === undefined || result.evidence.setupTxHash !== undefined) {
+		return result;
+	}
+	return {
+		...result,
+		evidence: {
+			...result.evidence,
+			setupTxHash: receipt.txHash,
+			setupLedger: receipt.ledger,
+		},
+	};
+}
+
+/**
  * Evidence for a setup step that did not produce something to assert on.
  *
  * A timeout that named its hash keeps it — the attempt may yet apply and a
@@ -236,10 +278,14 @@ export function setupEvidence(
 			`unhandled submission kind: ${(result as { kind: string }).kind}`,
 		);
 	}
+	const ledger = result.ledger ?? result.simulationLedger;
 	return {
 		error: result.diagnostics,
 		...(result.txHash === undefined ? {} : { txHash: result.txHash }),
-		...(result.ledger === undefined ? {} : { ledger: result.ledger }),
+		// A refusal thrown at simulation never became a transaction, so its
+		// ledger is the simulation's observation ledger. Recording it places
+		// the refusal in time.
+		...(ledger === undefined ? {} : { ledger }),
 	};
 }
 
