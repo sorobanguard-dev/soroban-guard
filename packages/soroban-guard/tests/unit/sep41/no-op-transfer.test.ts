@@ -231,7 +231,9 @@ describe("zeroAmountTransferCheck", () => {
 		expect(result.actual).toContain("unknown whether anything moved");
 		// The detail names why: a bare "unreadable" leaves the reader
 		// guessing between a trap, an archive and a transport failure.
-		expect(result.actual).toContain("but a balance could not be read, so");
+		expect(result.actual).toContain(
+			"but the balance could not be read (HostError: Error(Contract, #13)",
+		);
 		// The call did land, so its hash is the handle a reader chases — and
 		// it belongs in txHash, not in the error slot where a diagnostic goes.
 		expect(result.evidence.txHash).toBe("abc123");

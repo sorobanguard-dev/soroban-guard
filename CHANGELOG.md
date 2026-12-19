@@ -15,6 +15,79 @@ log, not here.
 
 ## [Unreleased]
 
+### Fixed
+
+- The browser checker's result details show the confirming approval's
+  transaction as an explorer link, plus its ledger and resulting state when
+  the check records them, as the copied reports already did.
+- In the browser checker, a field with an error now references the error
+  message for assistive technology, and references its hint again once it
+  is valid.
+- The browser checker's copy buttons announce whether the report was
+  copied; when the clipboard is blocked, the report text is left selected
+  so it can still be copied.
+- The browser checker stops waiting for the wallet's network after five
+  seconds if the extension does not answer, and reports the wallet as
+  missing instead of hanging.
+- The homepage's recorded run no longer links its rows to transactions from
+  a different contract's run. Its rows have no transaction links.
+- A browser run that proceeds with reads only, because the wallet holds
+  none of the token, signs nothing and sets up no second account: the
+  write checks report that they need a signing key instead. The click
+  that confirms reads only stays reads only even if the balance has
+  changed or become unreadable since the page asked.
+- A reads-only browser run no longer needs half an XLM for fees, since it
+  signs nothing; the fee check applies to signed runs. Its rows suggest a
+  funded holder for a signed run instead of telling a connected wallet to
+  connect.
+- The browser checker's counterparty field drops its error as soon as the
+  address is corrected or cleared, without another submit.
+- The browser checker's result details show a setup approval's
+  transaction and ledger, so a row whose only landed transaction was the
+  setup still links to it.
+- After a browser run, the send-back from the temporary second account is
+  confirmed by reading both balances. A send-back the token accepted
+  without moving the units, or that cannot be verified, keeps the retry.
+  No attempt sends more than the temporary account held at its lowest
+  reading, starting from the amount the first transfer back tried to send,
+  and no read older than the latest one seen is trusted, even when the
+  wallet's read beside it failed. A balance that rose is reported instead
+  of sent. The cleanup is judged against what the temporary account held
+  when it began: when that account is empty but the wallet was credited
+  less over all attempts, the cleanup ends and reports the shortfall, and
+  a credit larger than what was sent back is reported as measured.
+- A confirmed reads-only click runs even when the balance request fails,
+  and says so when the wallet's balance changed since the prompt.
+- Correcting the counterparty field also clears its error from the status
+  line.
+- A check hint that names `OWNER_SECRET` is reworded for the browser up to
+  the end of its own clause, so advice that follows it stays.
+- The recorded results page links a confirming approval's transaction as
+  well as the first one.
+- The homepage describes exit code 2 and SKIPPED as incomplete evidence or
+  a run that could not finish, including a write held back while an
+  earlier transaction is pending. Its CLI progress link reaches the
+  example in `docs/usage.md`, the recorded run's name and symbol rows match
+  the current string rule, and the demo copy says five units start a full
+  run, of which a conformant token spends four.
+- In the browser checker, a transaction lookup that finds a write did not
+  go through is now shown as an error.
+- Browser explanations also recognise network refusals named in camelCase,
+  such as `txInsufficientFee`, alongside the snake_case codes in wallet
+  error dumps.
+- The browser checker's before-you-run warning says that the approve check
+  overwrites any standing allowance, and that a named counterparty, which
+  cannot sign on the page, may keep up to 2 units of spending authority for
+  17,280 ledgers because the expiry test cannot run. It recommends a
+  spender you control, then checking the grant afterwards or revoking it
+  with a wallet-signed `approve` of 0.
+- A hint for a check that needs a second signing account says, in a
+  signed run, to leave the counterparty field empty so the page supplies
+  one, and in a reads-only run that the page cannot supply one; both
+  point at the CLI keys as the alternative.
+- After a run with a token balance, the next run holding none asks for the
+  reads-only confirmation again.
+
 ## [0.5.3] — 2026-12-11
 
 ### Added

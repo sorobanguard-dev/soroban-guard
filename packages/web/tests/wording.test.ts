@@ -42,13 +42,20 @@ describe("forBrowser", () => {
 		expect(forBrowser(message)).not.toMatch(/(OWNER|SPENDER)_(SECRET|ADDRESS)/);
 	});
 
-	it("rewrites the both-keys hint as a whole sentence", () => {
-		expect(
-			forBrowser(
-				"expired-allowance needs both keys: OWNER_SECRET to grant the allowance and SPENDER_SECRET to attempt the spend",
-			),
-		).toBe(
-			"expired-allowance needs a second account that signs as the spender — leave the counterparty field empty and the page supplies one, or use the CLI with both keys",
+	const BOTH_KEYS_HINT =
+		"expired-allowance needs both keys: OWNER_SECRET to grant the allowance and SPENDER_SECRET to attempt the spend";
+
+	// A signed run reaches this hint only with a counterparty named, so the
+	// remedy is to clear that field.
+	it("rewrites the both-keys hint for a signed run as a whole sentence", () => {
+		expect(forBrowser(BOTH_KEYS_HINT)).toBe(
+			"expired-allowance needs a second signing account for the spender. Leave the counterparty field empty and the page supplies one, or use the CLI with both keys.",
+		);
+	});
+
+	it("rewrites the both-keys hint for a reads-only run as a whole sentence", () => {
+		expect(forBrowser(BOTH_KEYS_HINT, { readsOnly: true })).toBe(
+			"expired-allowance needs a second signing account for the spender. A reads-only run cannot supply one: run signed with the counterparty field empty, or use the CLI with both keys.",
 		);
 	});
 
@@ -69,6 +76,44 @@ describe("forBrowser", () => {
 			"allowance is 2 after approving 2 over 1",
 		);
 	});
+
+	it("tells a signed run to connect a wallet that holds the token", () => {
+		expect(
+			forBrowser("point OWNER_SECRET at a holding account", {
+				readsOnly: false,
+			}),
+		).toBe("connect a wallet that holds this token");
+	});
+
+	it("states the mode for a reads-only run instead of naming a CLI holder setting", () => {
+		expect(
+			forBrowser("point OWNER_SECRET at a holding account", {
+				readsOnly: true,
+			}),
+		).toBe("This run was reads only. Use a funded holder for a signed run.");
+	});
+
+	it("rewrites a whole sentence that opens with set OWNER_SECRET", () => {
+		expect(
+			forBrowser("set OWNER_SECRET to an account that holds the token", {
+				readsOnly: true,
+			}),
+		).toBe("This run was reads only. Use a funded holder for a signed run.");
+		expect(
+			forBrowser("set OWNER_SECRET to an account that holds the token"),
+		).toBe("connect a wallet that holds this token");
+	});
+
+	// The rewrite covers the setting's own clause, so advice after it stays.
+	it("keeps the sentence that follows a set OWNER_SECRET clause", () => {
+		const hint = "set OWNER_SECRET to the holder. Run the check again after.";
+		expect(forBrowser(hint)).toBe(
+			"connect a wallet that holds this token. Run the check again after.",
+		);
+		expect(forBrowser(hint, { readsOnly: true })).toBe(
+			"This run was reads only. Use a funded holder for a signed run. Run the check again after.",
+		);
+	});
 });
 
 describe("explainFailure", () => {
@@ -79,6 +124,21 @@ describe("explainFailure", () => {
 
 	it("names an underfunded wallet in the wallet's terms", () => {
 		expect(explainFailure(refused)).toMatch(/too little XLM/);
+	});
+
+	// Verbatim shape from the suite's declined-send error: the decoded
+	// result code in camelCase, not the JSON dump's snake_case.
+	it("names a declined send by its camelCase result code", () => {
+		const declinedSend = `the network did not accept transaction ${"ab".repeat(32)} (ERROR: txInsufficientFee)`;
+		expect(explainFailure(declinedSend)).toMatch(/fee was lowered/);
+	});
+
+	it("reads a camelCase code in the JSON form too", () => {
+		expect(
+			explainFailure(
+				'{ "errorResult": { "result": "txInsufficientBalance" } }',
+			),
+		).toMatch(/too little XLM/);
 	});
 
 	it("says nothing about an error it does not recognise", () => {

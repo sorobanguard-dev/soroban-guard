@@ -89,8 +89,20 @@ class Stand {
 	focus(): void {
 		activeElement = this;
 	}
+	/** Selects a field's contents, as the copy fallback does. */
+	select(): void {}
+	removed = false;
+	remove(): void {
+		this.removed = true;
+	}
+	style: Record<string, string> = {};
 	/** Run every listener for `type` to the end. */
 	async fire(type: string): Promise<void> {
+		// As in a browser: a hidden or disabled control does not receive the
+		// click, so a handler's guard cannot be the only thing holding it.
+		if (this.hidden || this.disabled) {
+			return;
+		}
 		await Promise.all(
 			(this.listeners.get(type) ?? []).map((listener) =>
 				listener({ type, preventDefault() {} }),
@@ -98,6 +110,19 @@ class Stand {
 		);
 	}
 }
+
+describe("the stand-in element", () => {
+	it("delivers no click to a hidden or disabled control", async () => {
+		for (const state of ["hidden", "disabled"] as const) {
+			const control = new Stand();
+			control[state] = true;
+			const listener = vi.fn();
+			control.addEventListener("click", listener);
+			await control.fire("click");
+			expect(listener, state).not.toHaveBeenCalled();
+		}
+	});
+});
 
 let elements: Map<string, Stand>;
 const element = (id: string): Stand => {
@@ -241,6 +266,650 @@ it("leads with a finding and links to its row and evidence", async () => {
 	).toContain("0 → 2");
 });
 
+it("shows the confirming approval's transaction, ledger and state", async () => {
+	const confirm = "ab".repeat(32);
+	const result: CheckResult = {
+		id: "sep41-approve",
+		clause: "SEP-41 §approve",
+		layer: "behavior",
+		requirement: "required",
+		status: "PASS",
+		expected: "approve sets the spender's allowance to the given amount",
+		actual: "allowance is 2 after approving 2 over 1",
+		evidence: {
+			before: { allowance: "0" },
+			after: { allowance: "1" },
+			txHash: HASH,
+			ledger: 123,
+			confirmTxHash: confirm,
+			confirmLedger: 124,
+			confirmAfter: { allowance: "2" },
+		},
+		durationMs: 8,
+	};
+	vi.mocked(run.runChecks).mockResolvedValueOnce({
+		results: [result],
+		exitCode: 0,
+	});
+
+	await submit();
+
+	const row = element("rows").children[0] as Stand;
+	await (row.children[3] as Stand).fire("click");
+	const evidence = (row.children[4] as Stand).children[0] as Stand;
+	const cells = evidence.children.filter(
+		(child): child is Stand => child instanceof Stand,
+	);
+	const link = cells
+		.flatMap((cell) => cell.children)
+		.find(
+			(child): child is Stand =>
+				child instanceof Stand && child.href.includes(confirm),
+		);
+	expect(link?.href).toBe(
+		`https://stellar.expert/explorer/testnet/tx/${confirm}`,
+	);
+	expect(cells.map((cell) => cell.textContent)).toContain("CONFIRM LEDGER");
+	expect(cells.map((cell) => cell.textContent)).toContain("124");
+	expect(cells.map((cell) => cell.textContent)).toContain(
+		"allowance (confirm after, base units)",
+	);
+	expect(cells.map((cell) => cell.textContent)).toContain("2");
+});
+
+it("shows the setup approval's transaction and ledger", async () => {
+	const setup = "cd".repeat(32);
+	const result: CheckResult = {
+		id: "sep41-transfer_from",
+		clause: "SEP-41 §transfer_from",
+		layer: "behavior",
+		requirement: "required",
+		status: "PASS",
+		expected: "transfer_from moves the amount and draws down the allowance",
+		actual: "moved 1 and drew the allowance down to 0",
+		evidence: {
+			before: { allowance: "1" },
+			after: { allowance: "0" },
+			setupTxHash: setup,
+			setupLedger: 120,
+			txHash: HASH,
+			ledger: 123,
+		},
+		durationMs: 8,
+	};
+	vi.mocked(run.runChecks).mockResolvedValueOnce({
+		results: [result],
+		exitCode: 0,
+	});
+
+	await submit();
+
+	const row = element("rows").children[0] as Stand;
+	await (row.children[3] as Stand).fire("click");
+	const evidence = (row.children[4] as Stand).children[0] as Stand;
+	const cells = evidence.children.filter(
+		(child): child is Stand => child instanceof Stand,
+	);
+	const links = cells
+		.flatMap((cell) => cell.children)
+		.filter((child): child is Stand => child instanceof Stand)
+		.map((link) => link.href);
+	expect(links).toContain(
+		`https://stellar.expert/explorer/testnet/tx/${setup}`,
+	);
+	expect(links).toContain(`https://stellar.expert/explorer/testnet/tx/${HASH}`);
+	const text = cells.map((cell) => cell.textContent);
+	expect(text).toContain("SETUP TRANSACTION");
+	expect(text).toContain("SETUP LEDGER");
+	expect(text).toContain("120");
+});
+
+describe("an invalid field", () => {
+	it("points at its own error element and restores its hint when valid", async () => {
+		const contract = element("contract");
+		contract.value = WALLET;
+		await contract.fire("input");
+		expect(contract.attributes.get("aria-invalid")).toBe("true");
+		expect(contract.attributes.get("aria-describedby")).toBe("contract-error");
+		expect(element("contract-error").textContent).toContain(
+			"account address (it starts with G)",
+		);
+
+		contract.value = DEMO_CONTRACT;
+		await contract.fire("input");
+		expect(contract.attributes.has("aria-invalid")).toBe(false);
+		expect(contract.attributes.get("aria-describedby")).toBe("contract-hint");
+		expect(element("contract-error").textContent).toBe("");
+	});
+
+	it("does the same for the counterparty on submit", async () => {
+		const spender = element("spender");
+		spender.value = "not-an-address";
+		await submit();
+		expect(spender.attributes.get("aria-invalid")).toBe("true");
+		expect(spender.attributes.get("aria-describedby")).toBe("spender-error");
+		expect(element("spender-error").textContent).toContain(
+			"counterparty must be an account address",
+		);
+
+		spender.value = "";
+		vi.mocked(run.runChecks).mockResolvedValue({ results: [], exitCode: 0 });
+		await submit();
+		expect(spender.attributes.has("aria-invalid")).toBe(false);
+		expect(spender.attributes.get("aria-describedby")).toBe("spender-hint");
+		expect(element("spender-error").textContent).toBe("");
+	});
+
+	it("clears the counterparty error on valid input without resubmitting", async () => {
+		const spender = element("spender");
+		spender.value = "not-an-address";
+		await submit();
+		expect(spender.attributes.get("aria-invalid")).toBe("true");
+		expect(element("spender-error").textContent).toContain(
+			"counterparty must be an account address",
+		);
+
+		// Correcting the field clears the error immediately, no submit needed.
+		spender.value = "GDMEI62DG7T56E2CRGHQBK66ZT73ITHV5VMNCUZUQLO53RHUAPVDGCDU";
+		await spender.fire("input");
+		expect(spender.attributes.has("aria-invalid")).toBe(false);
+		expect(spender.attributes.get("aria-describedby")).toBe("spender-hint");
+		expect(element("spender-error").textContent).toBe("");
+		// The status line repeated the field's error; it goes with it.
+		expect(element("wallet-state").textContent).not.toContain(
+			"counterparty must be an account address",
+		);
+		// And a submit now runs the suite.
+		vi.mocked(run.runChecks).mockResolvedValue({ results: [], exitCode: 0 });
+		await submit();
+		expect(run.runChecks).toHaveBeenCalled();
+	});
+
+	it("leaves another status message alone when the counterparty is corrected", async () => {
+		const spender = element("spender");
+		spender.value = "not-an-address";
+		await submit();
+		element("contract").value = WALLET;
+		await element("contract").fire("input");
+		const contractMessage = element("wallet-state").textContent;
+		expect(contractMessage).toContain("account address (it starts with G)");
+
+		spender.value = "";
+		await spender.fire("input");
+		expect(element("wallet-state").textContent).toBe(contractMessage);
+	});
+
+	it("keeps the field error when a later status message arrives", async () => {
+		vi.mocked(run.runChecks).mockResolvedValue({
+			results: [
+				{
+					id: "sep41-transfer",
+					clause: "SEP-41 §transfer",
+					layer: "behavior" as const,
+					requirement: "required" as const,
+					status: "PASS" as const,
+					expected: "one unit moves",
+					actual: "holder -1, recipient +1",
+					evidence: {},
+					durationMs: 1,
+				},
+			],
+			exitCode: 0,
+		});
+		await submit();
+
+		const spender = element("spender");
+		spender.value = "not-an-address";
+		await submit();
+		const errorText = element("spender-error").textContent;
+		expect(errorText).toContain("counterparty must be an account address");
+
+		vi.stubGlobal("navigator", {
+			clipboard: { writeText: vi.fn().mockResolvedValue(undefined) },
+		});
+		await element("copy-md").fire("click");
+		await vi.waitFor(() =>
+			expect(element("wallet-state").textContent).toContain(
+				"Copied the report to the clipboard",
+			),
+		);
+
+		expect(element("spender-error").textContent).toBe(errorText);
+		expect(spender.attributes.get("aria-describedby")).toBe("spender-error");
+	});
+});
+
+describe("the faucet button", () => {
+	it("is hidden with no wallet, so a click claims nothing", async () => {
+		const freighter = await import("../src/scripts/freighter.ts");
+		vi.mocked(freighter.connect).mockRejectedValueOnce(new Error("no wallet"));
+		await element("connect").fire("click");
+
+		expect(element("faucet").hidden).toBe(true);
+		await element("faucet").fire("click");
+		expect(run.claimDemoTokens).not.toHaveBeenCalled();
+	});
+
+	it("is hidden during a run, so a click claims nothing", async () => {
+		vi.mocked(run.runChecks).mockReturnValueOnce(new Promise(() => {}));
+		const done = submit();
+		await vi.waitFor(() => expect(run.runChecks).toHaveBeenCalled());
+
+		expect(element("faucet").hidden).toBe(true);
+		await element("faucet").fire("click");
+		expect(run.claimDemoTokens).not.toHaveBeenCalled();
+		done.catch(() => undefined);
+	});
+});
+
+describe("the wallet network check", () => {
+	it("stops waiting when the extension never answers", async () => {
+		const freighter = await import("../src/scripts/freighter.ts");
+		vi.mocked(freighter.walletNetwork).mockReturnValueOnce(
+			new Promise(() => {}),
+		);
+		vi.useFakeTimers();
+		try {
+			const done = element("connect").fire("click");
+			await vi.advanceTimersByTimeAsync(5_000);
+			await done;
+		} finally {
+			vi.useRealTimers();
+		}
+
+		expect(element("wallet-state").textContent).toBe(freighter.WALLET_MISSING);
+	});
+});
+
+describe("the copy buttons", () => {
+	const oneResult = {
+		results: [
+			{
+				id: "sep41-transfer",
+				clause: "SEP-41 §transfer",
+				layer: "behavior" as const,
+				requirement: "required" as const,
+				status: "PASS" as const,
+				expected: "one unit moves",
+				actual: "holder -1, recipient +1",
+				evidence: {},
+				durationMs: 1,
+			},
+		],
+		exitCode: 0,
+	};
+
+	it("announces a successful copy", async () => {
+		vi.mocked(run.runChecks).mockResolvedValueOnce(oneResult);
+		await submit();
+		vi.stubGlobal("navigator", {
+			clipboard: { writeText: vi.fn().mockResolvedValue(undefined) },
+		});
+
+		await element("copy-md").fire("click");
+
+		expect(element("wallet-state").textContent).toContain(
+			"Copied the report to the clipboard",
+		);
+	});
+
+	it("selects the text and says so when the clipboard is blocked", async () => {
+		vi.mocked(run.runChecks).mockResolvedValueOnce(oneResult);
+		await submit();
+		vi.stubGlobal("navigator", {
+			clipboard: { writeText: vi.fn().mockRejectedValue(new Error("blocked")) },
+		});
+
+		await element("copy-md").fire("click");
+
+		expect(element("copy-md").textContent).toBe("Selected");
+		expect(element("wallet-state").textContent).toContain(
+			"Clipboard access was blocked",
+		);
+		expect(
+			(document.body as unknown as Stand).children.some(
+				(child) => child instanceof Stand,
+			),
+		).toBe(true);
+	});
+
+	it("reuses one fallback field when the clipboard stays blocked", async () => {
+		vi.mocked(run.runChecks).mockResolvedValue(oneResult);
+		await submit();
+		vi.stubGlobal("navigator", {
+			clipboard: { writeText: vi.fn().mockRejectedValue(new Error("blocked")) },
+		});
+
+		await element("copy-md").fire("click");
+		await element("copy-md").fire("click");
+
+		const fields = (document.body as unknown as Stand).children.filter(
+			(child): child is Stand => child instanceof Stand,
+		);
+		expect(fields).toHaveLength(1);
+		expect(new Set(fields).size).toBe(1);
+		expect(fields[0]?.attributes.get("aria-label")).toBe(
+			"Report text for manual copying",
+		);
+		expect(fields[0]?.attributes.get("aria-describedby")).toBe("wallet-state");
+		expect(element("wallet-state").textContent).toContain(
+			"press your browser's copy shortcut",
+		);
+	});
+
+	/** The fallback fields a blocked copy has left on the page. */
+	const fallbackFields = (): Stand[] =>
+		(document.body as unknown as Stand).children.filter(
+			(child): child is Stand => child instanceof Stand && child.value !== "",
+		);
+
+	it("removes the fallback field once a copy succeeds", async () => {
+		vi.mocked(run.runChecks).mockResolvedValue(oneResult);
+		await submit();
+		const clipboard = vi
+			.fn()
+			.mockRejectedValueOnce(new Error("blocked"))
+			.mockResolvedValueOnce(undefined)
+			.mockRejectedValueOnce(new Error("blocked"));
+		vi.stubGlobal("navigator", { clipboard: { writeText: clipboard } });
+
+		await element("copy-md").fire("click");
+		const [field] = fallbackFields();
+		expect(field?.removed).toBe(false);
+
+		await element("copy-md").fire("click");
+		await vi.waitFor(() => expect(field?.removed).toBe(true));
+
+		await element("copy-md").fire("click");
+		const fresh = fallbackFields().filter((candidate) => candidate !== field);
+		expect(fresh).toHaveLength(1);
+		expect(fresh[0]?.removed).toBe(false);
+	});
+
+	it("removes the fallback field when a new run starts", async () => {
+		vi.mocked(run.runChecks).mockResolvedValue(oneResult);
+		await submit();
+		vi.stubGlobal("navigator", {
+			clipboard: { writeText: vi.fn().mockRejectedValue(new Error("blocked")) },
+		});
+		await element("copy-md").fire("click");
+		const [field] = fallbackFields();
+		expect(field?.removed).toBe(false);
+
+		vi.mocked(run.runChecks).mockResolvedValue({ results: [], exitCode: 0 });
+		await submit();
+
+		expect(field?.removed).toBe(true);
+	});
+});
+
+describe("a run with none of the token held", () => {
+	it("runs the reads only, without the owner's signer, on the second press", async () => {
+		const freighter = await import("../src/scripts/freighter.ts");
+		// A non-demo contract, so the demo faucet gate does not stop the
+		// run before the reads-only confirmation.
+		element("contract").value =
+			"CDYOSYSK6C334LXIZULHLKOYRKF4HBQHLK7EIH5VEHQDCTJIBPZOHGXY";
+		await element("contract").fire("input");
+		vi.mocked(run.tokenBalance).mockResolvedValue(0n);
+		vi.mocked(run.runChecks).mockResolvedValue({ results: [], exitCode: 0 });
+
+		await submit();
+		expect(run.runChecks).not.toHaveBeenCalled();
+		expect(element("wallet-state").textContent).toContain(
+			"press Run again to run the reads only",
+		);
+
+		vi.mocked(freighter.freighterSigner).mockClear();
+		await submit();
+
+		expect(run.runChecks).toHaveBeenCalledOnce();
+		const request = vi.mocked(run.runChecks).mock.calls[0]?.[0];
+		// No owner signer is held, so no write is signed with the wallet:
+		// the write checks report the missing key instead.
+		expect(request?.ownerSigner).toBeNull();
+		expect(freighter.freighterSigner).not.toHaveBeenCalled();
+	});
+
+	it("asks again when a later run holds none after a full run", async () => {
+		element("contract").value =
+			"CDYOSYSK6C334LXIZULHLKOYRKF4HBQHLK7EIH5VEHQDCTJIBPZOHGXY";
+		await element("contract").fire("input");
+		vi.mocked(run.runChecks).mockResolvedValue({ results: [], exitCode: 0 });
+
+		vi.mocked(run.tokenBalance).mockResolvedValue(100n);
+		await submit();
+		expect(run.runChecks).toHaveBeenCalledOnce();
+		expect(
+			vi.mocked(run.runChecks).mock.calls[0]?.[0].ownerSigner,
+		).toBeUndefined();
+
+		vi.mocked(run.tokenBalance).mockResolvedValue(0n);
+		await submit();
+		expect(run.runChecks).toHaveBeenCalledOnce();
+		expect(element("wallet-state").textContent).toContain(
+			"press Run again to run the reads only",
+		);
+	});
+
+	// The confirmation is for one click, and that click is reads-only even
+	// if the balance changed in between: offered as no signing and no setup,
+	// it must never become a signed run.
+	it("binds the confirmed click to reads-only when the balance turned positive (0 → 100 → 100)", async () => {
+		const freighter = await import("../src/scripts/freighter.ts");
+		element("contract").value =
+			"CDYOSYSK6C334LXIZULHLKOYRKF4HBQHLK7EIH5VEHQDCTJIBPZOHGXY";
+		await element("contract").fire("input");
+		vi.mocked(run.runChecks).mockResolvedValue({ results: [], exitCode: 0 });
+
+		vi.mocked(run.tokenBalance).mockResolvedValue(0n);
+		await submit();
+		expect(run.runChecks).not.toHaveBeenCalled();
+
+		vi.mocked(run.tokenBalance).mockResolvedValue(100n);
+		vi.mocked(freighter.freighterSigner).mockClear();
+		await submit();
+
+		expect(run.runChecks).toHaveBeenCalledOnce();
+		const readsOnly = vi.mocked(run.runChecks).mock.calls[0]?.[0];
+		expect(readsOnly?.ownerSigner).toBeNull();
+		expect(readsOnly?.spenderAddress).toBeUndefined();
+		expect(freighter.freighterSigner).not.toHaveBeenCalled();
+
+		// A third press starts a fresh question, and now it is a full run.
+		await submit();
+		expect(run.runChecks).toHaveBeenCalledTimes(2);
+		const signed = vi.mocked(run.runChecks).mock.calls[1]?.[0];
+		expect(signed?.ownerSigner).toBeUndefined();
+	});
+
+	// The original sequence: the confirmation is spent on the reads-only
+	// click, so a third press holding none again asks afresh rather than
+	// running anything.
+	it("asks afresh on the third click of 0 → 100 → 0 after a reads-only run", async () => {
+		const freighter = await import("../src/scripts/freighter.ts");
+		element("contract").value =
+			"CDYOSYSK6C334LXIZULHLKOYRKF4HBQHLK7EIH5VEHQDCTJIBPZOHGXY";
+		await element("contract").fire("input");
+		vi.mocked(run.runChecks).mockResolvedValue({ results: [], exitCode: 0 });
+
+		vi.mocked(run.tokenBalance).mockResolvedValue(0n);
+		await submit();
+		expect(run.runChecks).not.toHaveBeenCalled();
+		expect(element("wallet-state").textContent).toContain(
+			"press Run again to run the reads only",
+		);
+
+		vi.mocked(run.tokenBalance).mockResolvedValue(100n);
+		vi.mocked(freighter.freighterSigner).mockClear();
+		await submit();
+		expect(run.runChecks).toHaveBeenCalledOnce();
+		const readsOnly = vi.mocked(run.runChecks).mock.calls[0]?.[0];
+		expect(readsOnly?.ownerSigner).toBeNull();
+		expect(readsOnly?.spenderAddress).toBeUndefined();
+		expect(freighter.freighterSigner).not.toHaveBeenCalled();
+
+		element("wallet-state").textContent = "";
+		vi.mocked(run.tokenBalance).mockResolvedValue(0n);
+		await submit();
+		expect(run.runChecks).toHaveBeenCalledOnce();
+		expect(freighter.freighterSigner).not.toHaveBeenCalled();
+		expect(element("wallet-state").textContent).toContain(
+			"press Run again to run the reads only",
+		);
+	});
+
+	it("binds the confirmed click to reads-only when the balance is unreadable (0 → unknown → unknown)", async () => {
+		const freighter = await import("../src/scripts/freighter.ts");
+		element("contract").value =
+			"CDYOSYSK6C334LXIZULHLKOYRKF4HBQHLK7EIH5VEHQDCTJIBPZOHGXY";
+		await element("contract").fire("input");
+		vi.mocked(run.runChecks).mockResolvedValue({ results: [], exitCode: 0 });
+
+		vi.mocked(run.tokenBalance).mockResolvedValue(0n);
+		await submit();
+		expect(run.runChecks).not.toHaveBeenCalled();
+
+		vi.mocked(run.tokenBalance).mockResolvedValue(undefined);
+		vi.mocked(freighter.freighterSigner).mockClear();
+		await submit();
+
+		expect(run.runChecks).toHaveBeenCalledOnce();
+		const readsOnly = vi.mocked(run.runChecks).mock.calls[0]?.[0];
+		expect(readsOnly?.ownerSigner).toBeNull();
+		expect(readsOnly?.spenderAddress).toBeUndefined();
+		expect(freighter.freighterSigner).not.toHaveBeenCalled();
+
+		await submit();
+		expect(run.runChecks).toHaveBeenCalledTimes(2);
+		expect(
+			vi.mocked(run.runChecks).mock.calls[1]?.[0].ownerSigner,
+		).toBeUndefined();
+	});
+
+	// A confirmed click needs no balance to decide its mode, so a balance
+	// request that throws must not stop the reads it promised.
+	it("runs the confirmed reads when the balance request throws", async () => {
+		element("contract").value =
+			"CDYOSYSK6C334LXIZULHLKOYRKF4HBQHLK7EIH5VEHQDCTJIBPZOHGXY";
+		await element("contract").fire("input");
+		vi.mocked(run.runChecks).mockResolvedValue({ results: [], exitCode: 0 });
+
+		vi.mocked(run.tokenBalance).mockResolvedValue(0n);
+		await submit();
+		expect(run.runChecks).not.toHaveBeenCalled();
+
+		vi.mocked(run.tokenBalance).mockRejectedValue(new Error("timeout"));
+		await submit();
+
+		expect(run.runChecks).toHaveBeenCalledOnce();
+		expect(vi.mocked(run.runChecks).mock.calls[0]?.[0].ownerSigner).toBeNull();
+		expect(element("wallet-state").textContent).not.toContain("Could not run");
+	});
+
+	// Binding the click is not the same as hiding the change: the visitor
+	// is told the balance moved and how to get the full run.
+	it("says the balance changed when it runs a confirmed reads-only click", async () => {
+		element("contract").value =
+			"CDYOSYSK6C334LXIZULHLKOYRKF4HBQHLK7EIH5VEHQDCTJIBPZOHGXY";
+		await element("contract").fire("input");
+		vi.mocked(run.runChecks).mockResolvedValue({ results: [], exitCode: 0 });
+
+		vi.mocked(run.tokenBalance).mockResolvedValue(0n);
+		await submit();
+		vi.mocked(run.tokenBalance).mockResolvedValue(100n);
+		await submit();
+
+		expect(vi.mocked(run.runChecks).mock.calls[0]?.[0].ownerSigner).toBeNull();
+		expect(element("wallet-state").textContent).toContain(
+			"now holds 100 of this token",
+		);
+		expect(element("wallet-state").textContent).toContain(
+			"press Run again for a full run",
+		);
+	});
+
+	it("holds the owner's signer when the wallet holds the token", async () => {
+		vi.mocked(run.runChecks).mockResolvedValue({ results: [], exitCode: 0 });
+
+		await submit();
+
+		const request = vi.mocked(run.runChecks).mock.calls[0]?.[0];
+		expect(request?.ownerSigner).toBeUndefined();
+	});
+
+	it("does not run the half-XLM fee gate for a reads-only run", async () => {
+		element("contract").value =
+			"CDYOSYSK6C334LXIZULHLKOYRKF4HBQHLK7EIH5VEHQDCTJIBPZOHGXY";
+		await element("contract").fire("input");
+		vi.mocked(run.tokenBalance).mockResolvedValue(0n);
+		vi.mocked(run.runChecks).mockResolvedValue({ results: [], exitCode: 0 });
+
+		// The account exists but holds nothing above its reserve: too little
+		// for a signed run's fees, and no obstacle to reads.
+		vi.mocked(run.spendableXlm).mockResolvedValue(0n);
+
+		await submit();
+		expect(run.runChecks).not.toHaveBeenCalled();
+
+		// Second press: confirmed reads-only — the fee gate does not stop it.
+		await submit();
+		expect(run.runChecks).toHaveBeenCalledOnce();
+		const request = vi.mocked(run.runChecks).mock.calls[0]?.[0];
+		expect(request?.ownerSigner).toBeNull();
+		expect(element("wallet-state").textContent).not.toContain(
+			"XLM available above the account reserve",
+		);
+	});
+
+	// Reads need the account too. A new wallet gets the Friendbot advice,
+	// not the token read's "Account not found".
+	it("tells a wallet with no Testnet account to use Friendbot before reading", async () => {
+		vi.mocked(run.spendableXlm).mockResolvedValue(null);
+		vi.mocked(run.tokenBalance).mockRejectedValue(
+			new Error("Account not found: G…"),
+		);
+		vi.mocked(run.runChecks).mockResolvedValue({ results: [], exitCode: 0 });
+
+		await submit();
+
+		expect(run.runChecks).not.toHaveBeenCalled();
+		expect(run.tokenBalance).not.toHaveBeenCalled();
+		expect(element("wallet-state").textContent).toContain(
+			"does not exist on Testnet yet. Fund it with Friendbot",
+		);
+	});
+
+	it("runs the half-XLM fee gate for a signed run", async () => {
+		vi.mocked(run.spendableXlm).mockResolvedValue(0n);
+		vi.mocked(run.tokenBalance).mockResolvedValue(100n);
+		vi.mocked(run.runChecks).mockResolvedValue({ results: [], exitCode: 0 });
+
+		await submit();
+
+		expect(run.runChecks).not.toHaveBeenCalled();
+		expect(element("wallet-state").textContent).toContain(
+			"This wallet has 0.00 XLM available above the account reserve",
+		);
+	});
+
+	it("runs the fee gate for a signed run whose token balance is unreadable", async () => {
+		vi.mocked(run.spendableXlm).mockResolvedValue(0n);
+		vi.mocked(run.tokenBalance).mockResolvedValue(undefined);
+		vi.mocked(run.runChecks).mockResolvedValue({ results: [], exitCode: 0 });
+
+		await submit();
+
+		// An unreadable balance does not prove the wallet cannot pay fees:
+		// the run would still sign, so the gate decides first.
+		expect(run.runChecks).not.toHaveBeenCalled();
+		expect(vi.mocked(run.spendableXlm)).toHaveBeenCalled();
+		expect(element("wallet-state").textContent).toContain(
+			"This wallet has 0.00 XLM available above the account reserve",
+		);
+	});
+});
+
 describe("the page after a run left a cleanup owed", () => {
 	it("holds the next run to the ledger a status check confirmed the send-back in", async () => {
 		vi.mocked(run.runChecks)
@@ -358,6 +1027,31 @@ describe("the page after a run left a cleanup owed", () => {
 });
 
 describe("the page after a faucet claim", () => {
+	// The reads-only prompt offers the faucet as the way to a full run, so a
+	// claim withdraws the prompt: the next Run is a full run, not the
+	// confirmation of reads only.
+	it("runs a full run after the faucet, not the reads-only confirmation", async () => {
+		vi.mocked(run.runChecks).mockResolvedValue({ results: [], exitCode: 0 });
+		vi.mocked(run.claimDemoTokens).mockResolvedValue({ landed: 145 });
+
+		vi.mocked(run.tokenBalance).mockResolvedValue(0n);
+		await submit();
+		expect(run.runChecks).not.toHaveBeenCalled();
+		expect(element("wallet-state").textContent).toContain(
+			"press Run again to run the reads only",
+		);
+
+		await element("faucet").fire("click");
+		expect(run.claimDemoTokens).toHaveBeenCalledOnce();
+		vi.mocked(run.tokenBalance).mockResolvedValue(5n);
+		await submit();
+
+		expect(run.runChecks).toHaveBeenCalledOnce();
+		expect(
+			vi.mocked(run.runChecks).mock.calls[0]?.[0].ownerSigner,
+		).toBeUndefined();
+	});
+
 	it("reads the balance, and holds the next run, from the claim's ledger", async () => {
 		vi.mocked(run.runChecks)
 			.mockResolvedValueOnce({ results: [], exitCode: 0, settledThrough: 130 })
@@ -555,6 +1249,29 @@ describe("the page after a run left a write unresolved", () => {
 		await submit();
 		expect(run.runChecks).toHaveBeenCalledTimes(2);
 		expect(floorOfRun(1)).toBe(230);
+	});
+
+	it("shows a looked-up write that did not go through as an error", async () => {
+		vi.mocked(run.runChecks)
+			.mockResolvedValueOnce({
+				results: [],
+				exitCode: 0,
+				settledThrough: 130,
+				unresolvedWrite: WRITE,
+			})
+			.mockResolvedValue({ results: [], exitCode: 0 });
+		vi.mocked(run.transactionStatus).mockResolvedValue({
+			failed: "the run's transaction failed on the ledger",
+			ledger: 240,
+		});
+
+		await submit();
+		await submit();
+
+		expect(element("wallet-state").textContent).toBe(
+			`The run's transaction ${WRITE.txHash} did not go through: the run's transaction failed on the ledger.`,
+		);
+		expect(element("wallet-state").dataset.tone).toBe("error");
 	});
 
 	it("runs again from the ledger the write landed in", async () => {
