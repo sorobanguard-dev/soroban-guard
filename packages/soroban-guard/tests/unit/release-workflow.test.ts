@@ -85,7 +85,9 @@ function publish({
 			{
 				cwd,
 				encoding: "utf8",
-				timeout: 5_000,
+				// Catches a hang, not a slow run: the stubbed clock makes the
+				// script itself fast, but a busy machine can still delay it.
+				timeout: 60_000,
 				env: {
 					PATH: process.env.PATH,
 					VERSION: "0.5.2",

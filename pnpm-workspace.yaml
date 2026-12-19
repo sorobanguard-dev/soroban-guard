@@ -13,3 +13,10 @@ allowBuilds:
   esbuild: true
 minimumReleaseAge: 1440
 saveExact: true
+
+overrides:
+  # GHSA-rfgr-cjwv-66j6: ReDoS in semver's range parsing, fixed in 7.8.6.
+  # @stellar/freighter-api 6.0.1 (latest) pins 7.7.1 and dev tools resolve
+  # 7.8.5; every path is 7.x, so one patch-level override covers them all.
+  # Drop it once freighter-api depends on a fixed semver.
+  semver: 7.8.6

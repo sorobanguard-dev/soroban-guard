@@ -15,6 +15,11 @@ log, not here.
 
 ## [Unreleased]
 
+### Changed
+
+- `semver` is pinned to 7.8.6 through a workspace override, for
+  GHSA-rfgr-cjwv-66j6 in the website's wallet dependency.
+
 ### Fixed
 
 - `transfer_from-expired` reads the standing allowance before its setup
