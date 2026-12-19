@@ -221,10 +221,6 @@ const LABELS: Readonly<Record<string, string>> = {
 	xlm: "Native XLM (SAC)",
 };
 
-const NOTES: Readonly<Record<string, string>> = {
-	xlm: "the native asset refuses burn and burn_from by design",
-};
-
 export interface RecordedSummary {
 	readonly total: number;
 	readonly pass: number;
@@ -251,7 +247,12 @@ function verdicts(summary: RecordedSummary) {
 
 /** One bar per recorded token, split by verdict. */
 export function resultsSvg(
-	reports: readonly { name: string; summary: RecordedSummary }[],
+	reports: readonly {
+		name: string;
+		summary: RecordedSummary;
+		/** Short ids of the checks that failed, when the caller has them. */
+		failing?: readonly string[];
+	}[],
 ): string {
 	const width = 780;
 	const left = 26;
@@ -261,7 +262,7 @@ export function resultsSvg(
 	const height = top + reports.length * rowHeight + 12;
 	const barWidth = right - left;
 	const rows = reports
-		.map(({ name, summary }, index) => {
+		.map(({ name, summary, failing }, index) => {
 			const y = top + index * rowHeight;
 			const parts = verdicts(summary);
 			let x = left;
@@ -284,18 +285,23 @@ export function resultsSvg(
 			const counts = parts
 				.map(({ count, word }) => `${count} ${word}`)
 				.join(" · ");
-			const note = NOTES[name];
+			const note =
+				failing !== undefined && failing.length > 0
+					? `fails ${failing.join(" and ")}`
+					: undefined;
 			return `<text class="t" x="${left}" y="${y + 14}">${esc(LABELS[name] ?? name)}</text><text class="c" x="${right}" y="${y + 14}" text-anchor="end">${esc(counts)}</text>${bar}${note === undefined ? "" : `<text class="s" x="${left}" y="${y + 52}">${esc(note)}</text>`}`;
 		})
 		.join("");
 	const totals = new Set(reports.map(({ summary }) => summary.total));
 	const each =
 		totals.size === 1 ? `${reports[0]?.summary.total} CHECKS EACH` : "";
+	const verb = (word: string): string =>
+		word === "pass" ? "passed" : word === "fail" ? "failed" : word;
 	const label = `Recorded Testnet runs. ${reports
 		.map(
 			({ name, summary }) =>
 				`${LABELS[name] ?? name}: ${verdicts(summary)
-					.map(({ count, word }) => `${count} ${word}`)
+					.map(({ count, word }) => `${count} ${verb(word)}`)
 					.join(", ")} of ${summary.total}.`,
 		)
 		.join(" ")}`;

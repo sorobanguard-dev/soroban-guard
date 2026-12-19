@@ -41,7 +41,8 @@ pnpm typecheck                      # strict tsc, all packages
 pnpm check:ci                       # Biome lint + format verification (read-only)
 pnpm test                           # offline unit tests — always green, no network
 pnpm test:coverage                  # the same suites with a coverage report
-pnpm test:live                      # testnet live tests — needs `.env` sourced
+pnpm test:live                      # testnet live tests — source `.env` first
+SOROBAN_GUARD_LIVE=1 pnpm --filter @soroban-guard/web test:live  # browser-side live suites
 pnpm --filter @soroban-guard/web build  # static site build (Astro)
 ```
 
@@ -56,7 +57,8 @@ The layers, and what each one proves:
 | CLI | `packages/soroban-guard/tests/unit/cli.test.ts` | the real `cli.ts` process: arguments, keys, consent, exit codes |
 | Live | `packages/soroban-guard/tests/live/`, `*.live.test.ts` | the checks against real testnet contracts |
 | Package | CI `package` job | the packed tarball installs and its CLI runs from `node_modules` |
-| Browser | by hand, with Varial (formerly Freighter) | the web checker's DOM wiring |
+| Browser | `packages/web/tests/page.test.ts`, plus the built-page check in CI | the web checker's DOM wiring |
+| Wallet | by hand, with Varial (formerly Freighter) | the prompts a browser cannot stub |
 
 CI also runs a changed-test gate: a pull request from outside the
 maintainers that changes `packages/*/src/` or `packages/*/scripts/`
@@ -91,9 +93,10 @@ checked before it merges.
   on it. In `packages/soroban-guard`, unit tests go under `tests/unit/`
   mirroring `src/`, live ones under `tests/live/` skip-guarded on env;
   in `packages/web`, under `tests/`. No network in unit tests.
-* Page scripts that touch the DOM on import cannot be tested directly.
+* Page scripts that touch the DOM on import are hard to test directly.
   Put the decision in a module with no DOM access (`owed.ts`, `run.ts`)
-  and keep the page script to wiring.
+  and keep the page script to wiring; `packages/web/tests/page.test.ts`
+  drives that wiring against stand-in elements.
 * Never commit secrets. `.env` is gitignored; `.env.example` is the
   template and must stay sourceable.
 
@@ -103,8 +106,9 @@ Small, one concern, green CI. Fill in the template: describe the
 behavior change, link the issue it addresses (`Fixes #123`) when there is
 one, and say how it was verified (offline tests + live output where
 applicable). Changes to the web checker also say what was clicked
-through in a browser with Varial: the page script's DOM wiring has
-no unit tests, only the DOM-free modules it calls do.
+through in a browser with Varial. The DOM wiring is covered by
+`packages/web/tests/page.test.ts` and the built-page check in CI; what
+needs a person is the wallet prompts and the browser itself.
 
 CodeRabbit reviews every pull request. Address each of its comments
 before asking for a merge — fix it, or reply with the reason it does not
@@ -140,24 +144,27 @@ the CLI starts, the log identifies the step that failed.
    each run with zero allowance and that the three verdict sets agree check
    by check before tagging. For a fresh asset and accounts, run the
    **signed testnet** workflow three times on the same release commit.
-4. Tag that same commit `vX.Y.Z` and push the tag. The workflow checks that
-   the tag matches the version and points to a commit on `main`, then runs
-   packaging again. The publish job runs in the protected `npm`
-   environment, so it waits until the maintainer approves the deployment
-   in the Actions run. It then downloads that run's tested tarball and
-   checks its integrity before uploading to npm. It checks npm's
-   integrity value before publishing the GitHub release. A draft on the
-   tag supplies the release notes. Otherwise GitHub generates them.
+4. Tag that same commit `vX.Y.Z` and push the tag. Only users in the
+   `release-tags` ruleset's bypass list can create `v*` tags; that is
+   separate from approving the npm deployment in the protected `npm`
+   environment. The workflow checks that the tag matches the version and
+   points to a commit on `main`, then runs packaging again. The publish
+   job waits until a maintainer approves the deployment in the Actions
+   run. It then downloads that run's tested tarball and checks its
+   integrity before uploading to npm. It checks npm's integrity value
+   before publishing the GitHub release. A draft on the tag supplies the
+   release notes. Otherwise GitHub generates them.
 
 Configure [npm trusted publishing](https://docs.npmjs.com/trusted-publishers/)
 for `sorobanguard-dev/soroban-guard` with the workflow filename
 `release.yml`, the environment `npm`, and permission to run `npm publish`. The publish job checks
 that npm is at least 11.5.1 before uploading a new version.
 
-If publishing or registry verification fails, rerun the failed job to reuse
-the tested artifact. After an accepted upload, the workflow polls npm with
-backoff for up to three minutes. A rerun verifies an existing npm version's
-integrity and leaves an already-published GitHub release as it is. For a
+If publishing or registry verification fails, use **Re-run failed jobs**:
+the package job's artifact is reused, so the bytes published are the ones
+tested. Re-running every job packs the tarball again and may produce a
+different digest, which the mismatch report cannot tell apart from a
+corrupt publish. For a
 manual publish, use the tested tarball from outside the workspace:
 
 ```sh
@@ -168,3 +175,41 @@ npm publish /path/to/soroban-guard-X.Y.Z.tgz --ignore-scripts --access public
 After publishing, confirm `npm view soroban-guard dist-tags.latest` and run
 `npx --yes soroban-guard@X.Y.Z --version` from outside the workspace. The
 website's `/changelog` page is built from `CHANGELOG.md` on deploy.
+
+## If the release job fails after npm published
+
+The workflow stops and keeps the GitHub release unpublished when the
+registry version's integrity differs from the tested tarball, whether
+this run published the version or found it already on npm. It reports
+only that mismatch; where the registry bytes came from is not something
+it can say.
+
+Before completing a release by hand, verify all three conditions:
+
+- The tag `vX.Y.Z` points to the release commit on `main`:
+  `git rev-parse vX.Y.Z^{commit}` matches that commit.
+- The commit is the one that passed CI and the signed Testnet runs.
+- `npm view soroban-guard@X.Y.Z dist.integrity`, run outside the
+  repository, equals the `sha512-`
+  digest in the package job's summary from the run that published the
+  version, not from the rerun.
+
+If the tag, the commit, or the tested digest differs, or any of the three
+cannot be established, keep the GitHub release unpublished and
+investigate. If all three match, finish the GitHub release by hand. Run
+the `npm` commands outside this repository: its `devEngines` field names
+pnpm, so npm refuses to run in the workspace with `EBADDEVENGINES`.
+
+```sh
+cd "$(mktemp -d)"
+npm view soroban-guard@X.Y.Z dist.integrity
+npx --yes soroban-guard@X.Y.Z --version
+gh release edit vX.Y.Z --draft=false --repo sorobanguard-dev/soroban-guard
+```
+
+Use the edit command when a draft release already exists on the tag.
+When none exists, create it with generated notes: `gh release create
+vX.Y.Z --verify-tag --generate-notes --repo sorobanguard-dev/soroban-guard`. A further rerun repeats
+the same integrity comparison and stops there again while the digests
+differ, so finish the release by hand after checking the conditions
+above.

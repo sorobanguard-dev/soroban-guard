@@ -15,6 +15,24 @@ log, not here.
 
 ## [Unreleased]
 
+### Added
+
+- `docs/library.md` shows how to run the suite from code: inspect the
+  contract first, stop when it is missing, pass the discovered functions,
+  and redact output before publishing it. A library caller has no
+  network-safety gate of its own, unlike the CLI.
+
+### Changed
+
+- The npm package's README links and images point at the release tag it
+  was built from.
+
+### Fixed
+
+- The 0.5.3 note on faucet requests did not say that a read-only run
+  still runs its reads on a known public RPC endpoint that serves a
+  different network. Only signing and faucet funding are refused there.
+
 ## [0.5.3] — 2026-12-11
 
 ### Added
