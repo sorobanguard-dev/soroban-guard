@@ -135,6 +135,20 @@ describe("setupEvidence", () => {
 		).toEqual({ error: "HostError: Error(Contract, #4)" });
 	});
 
+	it("keeps the simulation ledger of a refusal that never reached the ledger", () => {
+		expect(
+			setupEvidence({
+				kind: "rejected",
+				diagnostics: "HostError: Error(Contract, #4)",
+				settled: false,
+				simulationLedger: 123,
+			}),
+		).toEqual({
+			error: "HostError: Error(Contract, #4)",
+			ledger: 123,
+		});
+	});
+
 	it("keeps restore diagnostics", () => {
 		expect(setupEvidence({ kind: "restore", diagnostics: "archived" })).toEqual(
 			{ error: "archived" },

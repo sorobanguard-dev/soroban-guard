@@ -182,13 +182,20 @@ describe("zeroAmountTransferCheck", () => {
 	// Refusing is equally conformant. The message has to say so, or a reader
 	// will take the PASS as evidence of a rule the spec never stated.
 	it("PASSes when a zero transfer is refused, and says refusing is allowed", async () => {
-		stubSubmit(rejected("HostError: Error(Contract, #4)"));
+		stubSubmit({
+			kind: "rejected",
+			diagnostics: "HostError: Error(Contract, #4)",
+			reason: "HostError: Error(Contract, #4)",
+			settled: false,
+			simulationLedger: 326,
+		});
 		const result = await zeroAmountTransferCheck.run(
 			writeCtx(sequencedServer([okResponse(100n), okResponse(7n)])),
 		);
 		expect(result.status).toBe("PASS");
 		expect(result.actual).toContain("refused");
 		expect(result.actual).toContain("permits refusing");
+		expect(result.evidence.ledger).toBe(326);
 		// Both premises, same as the accepted path: the recipient was read to
 		// prove it is not the issuer, so this PASS shows what it was checked
 		// against rather than half of it.
@@ -297,6 +304,32 @@ describe("zeroAmountTransferCheck", () => {
 		expect(
 			(result.evidence.after as Record<string, string>).recipient,
 		).toContain("unreadable");
+	});
+
+	// A thrown recipient read is no answer, like any other unreadable one:
+	// a holder that moved on a zero transfer is the finding either way.
+	it("FAILs on a moved holder when the recipient after-read throws", async () => {
+		stubSubmit(APPLIED);
+		let reads = 0;
+		const server = sequencedServer([
+			okResponse(100n),
+			okResponse(7n),
+			okResponse(99n),
+		]);
+		const inner = server.simulateTransaction.bind(server);
+		vi.spyOn(server, "simulateTransaction").mockImplementation(async (tx) => {
+			reads += 1;
+			if (reads === 4) {
+				throw new Error("Request failed: ECONNREFUSED");
+			}
+			return inner(tx);
+		});
+		const result = await zeroAmountTransferCheck.run(writeCtx(server));
+		expect(result.status).toBe("FAIL");
+		expect(result.actual).toContain("moved from 100 to 99");
+		expect(result.actual).not.toContain("held at 100");
+		expect(result.evidence.txHash).toBe("abc123");
+		expect(result.evidence.error).toContain("ECONNREFUSED");
 	});
 
 	// Zero moves nothing even against an empty holder, so unlike the other

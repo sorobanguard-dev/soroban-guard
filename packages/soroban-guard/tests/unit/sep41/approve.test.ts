@@ -10,6 +10,7 @@ import {
 	settledFailure,
 	signerFor,
 	stubSubmit,
+	withFields,
 	writeCtx,
 } from "../fixtures.ts";
 
@@ -210,6 +211,24 @@ describe("approveCheck", () => {
 		expect(ctx.establishedAllowances.size).toBe(0);
 	});
 
+	// The first approval's ledger is already in the evidence; the refused
+	// confirmation is placed by its own simulation ledger.
+	it("records the ledger a refused confirmation was seen at", async () => {
+		vi.spyOn(invoke, "submitWrite")
+			.mockResolvedValueOnce(APPLIED)
+			.mockResolvedValueOnce(
+				withFields(rejected("HostError: Error(Contract, #8)"), {
+					simulationLedger: 4321,
+				}),
+			);
+		const result = await approveCheck.run(
+			writeCtx(sequencedServer([okResponse(0n), okResponse(1n)])),
+		);
+		expect(result.status).toBe("FAIL");
+		expect(result.evidence.ledger).toBe(APPLIED.ledger);
+		expect(result.evidence.confirmLedger).toBe(4321);
+	});
+
 	it("keeps the grant registered when approve PASSes", async () => {
 		stubSubmit(APPLIED);
 		const ctx = writeCtx(
@@ -275,12 +294,19 @@ describe("approveCheck", () => {
 	});
 
 	it("is UNVERIFIABLE when the approval is refused by trustline policy", async () => {
-		stubSubmit(rejected("trustline entry is missing for account G..."));
+		stubSubmit({
+			kind: "rejected",
+			diagnostics: "trustline entry is missing for account G...",
+			reason: "trustline entry is missing for account G...",
+			settled: false,
+			simulationLedger: 321,
+		});
 		const result = await approveCheck.run(
 			writeCtx(sequencedServer([okResponse(0n)])),
 		);
 		expect(result.status).toBe("UNVERIFIABLE");
 		expect(result.actual).toContain("trustline policy");
+		expect(result.evidence.ledger).toBe(321);
 	});
 
 	it("reports NOT_IMPLEMENTED when the spec declares no approve", async () => {

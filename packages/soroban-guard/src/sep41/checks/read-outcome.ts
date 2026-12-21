@@ -9,7 +9,12 @@
 import type { xdr } from "@stellar/stellar-sdk";
 import type { InvokeResult } from "../../core/invoke.ts";
 import type { CheckResult } from "../../core/types.ts";
-import { type CheckMeta, classifyStanding, describeValue } from "./shared.ts";
+import {
+	type CheckMeta,
+	classifyStanding,
+	describeValue,
+	isMissingAccount,
+} from "./shared.ts";
 
 /**
  * What a value assertion can conclude. `pass`/`null` are PASS/FAIL;
@@ -141,6 +146,9 @@ export function mapReadOutcome(
 export function noStanding(refusal: {
 	readonly reason?: string | undefined;
 }): string | null {
+	if (isMissingAccount(refusal)) {
+		return "the address has no account on this network, so the Stellar Asset Contract has nothing to report for it; fund it or point at an account that exists";
+	}
 	const standing = classifyStanding(refusal);
 	switch (standing) {
 		case "no-trustline":

@@ -4,7 +4,7 @@ import { parseArgs } from "node:util";
 import { type Account, Keypair, rpc, StrKey } from "@stellar/stellar-sdk";
 import { KeypairSigner } from "@stellar/stellar-sdk/contract";
 import { createCliProgress, shortCheckId } from "./cli-progress.ts";
-import { supportsColor } from "./core/ansi.ts";
+import { supportsColor, terminalText } from "./core/ansi.ts";
 import { TESTNET_PASSPHRASE, writeRefusalReason } from "./core/consent.ts";
 import { errorText, redactSecretSeeds } from "./core/error-text.ts";
 import { fundAccountInLedger, loadSourceAccount } from "./core/funding.ts";
@@ -12,6 +12,7 @@ import { RPC_TIMEOUT_MS } from "./core/invoke.ts";
 import { renderJsonReport } from "./core/json-report.ts";
 import { renderMarkdownReport } from "./core/md-report.ts";
 import { renderPretty } from "./core/pretty.ts";
+import { redactCheckResult } from "./core/redact-result.ts";
 import {
 	exitCodeFor,
 	publicRpcUrl,
@@ -45,14 +46,16 @@ Options:
   --help, -h                 Print this help
 
 Environment:
-  OWNER_SECRET        holder signing key; without it writes report UNVERIFIABLE
+  OWNER_SECRET        holder signing key; without a signing key writes report UNVERIFIABLE
   OWNER_ADDRESS       holder address when no secret is set
   SPENDER_SECRET      spender signing key for delegated checks
   SPENDER_ADDRESS     spender address when no secret is set
   SOROBAN_RPC_URL     RPC endpoint when --rpc-url is omitted
   NETWORK_PASSPHRASE  network identity when --passphrase is omitted
 
-Exit codes: 0 conformant, 1 finding, 2 no verdict reached.`;
+Unset both OWNER_SECRET and SPENDER_SECRET to disable signed checks.
+
+Exit codes: 0 conformant, 1 finding, 2 evidence incomplete or the run could not finish.`;
 
 /**
  * The version in the manifest next to this file — `package.json` sits
@@ -137,7 +140,11 @@ function failWith(format: Format, message: string): never {
 			})}\n`,
 		);
 	} else {
-		writeSync(2, `${safe}\n`);
+		// Terminal text: control characters that reorder or hide text
+		// (newline, ESC, bidi overrides) become spaces so one check's
+		// error cannot split across lines or swallow the next. JSON
+		// output stays JSON-encoded and is not touched here.
+		writeSync(2, `${terminalText(safe)}\n`);
 	}
 	process.exit(2);
 }
@@ -427,16 +434,7 @@ const target: string = contractId;
  * that names the RPC URL.
  */
 function redactResult(result: CheckResult): CheckResult {
-	const { error } = result.evidence;
-	return {
-		...result,
-		actual: redactForOutput(result.actual),
-		expected: redactForOutput(result.expected),
-		evidence:
-			error === undefined
-				? result.evidence
-				: { ...result.evidence, error: redactForOutput(error) },
-	};
+	return redactCheckResult(result, redactForOutput);
 }
 
 function render(results: readonly CheckResult[]): string {
@@ -565,10 +563,18 @@ async function assess(): Promise<CheckResult[]> {
 			);
 			if (parties.spender.signer !== undefined) {
 				progress?.stage("checking spender account funding");
-				noteSettled(
-					soundness,
-					await fundAccountInLedger(server, parties.spender.address),
-				);
+				// The spender signs four checks. If it cannot be funded, those
+				// four report it and the rest of the run goes on.
+				try {
+					noteSettled(
+						soundness,
+						await fundAccountInLedger(server, parties.spender.address),
+					);
+				} catch (error) {
+					process.stderr.write(
+						`${terminalText(redactForOutput(`warning: the spender account could not be funded (${errorText(error)}); the checks it signs will report it`))}\n`,
+					);
+				}
 			}
 		}
 		progress?.stage("loading owner account");

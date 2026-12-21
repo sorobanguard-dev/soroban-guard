@@ -21,6 +21,7 @@ import {
 	sequencedServer,
 	settledFailure,
 	stubSubmit,
+	withFields,
 } from "../fixtures.ts";
 
 /**
@@ -195,6 +196,17 @@ describe("transferCheck", () => {
 		).rejects.toThrow("ECONNREFUSED");
 	});
 
+	// A refusal has no transaction hash, so the ledger it was seen at is
+	// the only way to place it in time.
+	it("records the ledger a refusal was seen at", async () => {
+		stubSubmit(withFields(rejected("auth failed"), { simulationLedger: 4321 }));
+		const result = await transferCheck.run(
+			ctxWith(sequencedServer([okResponse(100n), okResponse(5n)])),
+		);
+		expect(result.status).toBe("FAIL");
+		expect(result.evidence.ledger).toBe(4321);
+	});
+
 	it("FAILs when the contract refuses an affordable, authorised transfer", async () => {
 		stubSubmit(rejected("auth failed"));
 		const result = await transferCheck.run(
@@ -234,7 +246,13 @@ describe("transferCheck", () => {
 	])(
 		"is UNVERIFIABLE when a refusal is the asset's policy: %s",
 		async (diagnostics) => {
-			stubSubmit(rejected(diagnostics));
+			stubSubmit({
+				kind: "rejected",
+				diagnostics,
+				reason: diagnostics,
+				settled: false,
+				simulationLedger: 323,
+			});
 			const result = await transferCheck.run(
 				ctxWith(sequencedServer([okResponse(100n), okResponse(5n)])),
 			);
@@ -243,6 +261,7 @@ describe("transferCheck", () => {
 			// The raw diagnostic is still evidence, so a reader can check
 			// the classification rather than trusting it.
 			expect(result.evidence.error).toBe(diagnostics);
+			expect(result.evidence.ledger).toBe(323);
 		},
 	);
 
@@ -395,6 +414,24 @@ describe("transferCheck", () => {
 		expect(submit).not.toHaveBeenCalled();
 	});
 
+	// The native asset contract traps on an address with no account rather
+	// than reading 0. A recipient that was never funded is the run's setup,
+	// so there is nothing to accuse the contract of.
+	it("is UNVERIFIABLE when the recipient has no account on the network", async () => {
+		const submit = stubSubmit(APPLIED);
+		const result = await transferCheck.run(
+			ctxWith(
+				sequencedServer([
+					okResponse(100n),
+					contractRefusal(6, "account entry is missing"),
+				]),
+			),
+		);
+		expect(result.status).toBe("UNVERIFIABLE");
+		expect(result.actual).toContain("does not exist on the network");
+		expect(submit).not.toHaveBeenCalled();
+	});
+
 	// The same response balanceCheck FAILs must not become UNVERIFIABLE
 	// here — one contract cannot get two answers in one run.
 	it("FAILs when balance() traps for a reason that is not standing", async () => {
@@ -449,7 +486,7 @@ describe("transferCheck", () => {
 			),
 		);
 		expect(result.status).toBe("UNVERIFIABLE");
-		expect(result.actual).toContain("unreadable afterwards");
+		expect(result.actual).toContain("after-state unreadable");
 		expect(result.evidence.after).toBeUndefined();
 		expect(result.evidence.before).toEqual({ holder: "100", recipient: "5" });
 		expect(result.evidence.txHash).toBe("abc123");
@@ -493,6 +530,36 @@ describe("transferCheck", () => {
 		expect(result.actual).toContain("negative");
 	});
 
+	// A read that throws is one unreadable observation, not a reason to
+	// discard a defect the other read already returned.
+	it("FAILs a negative after-read even when the other read throws", async () => {
+		stubSubmit(APPLIED);
+		const result = await transferCheck.run(
+			ctxWith(
+				sequencedServer([
+					okResponse(10n),
+					okResponse(0n),
+					okResponse(-1n),
+					// The recipient's read throws: the stub is exhausted.
+				]),
+			),
+		);
+		expect(result.status).toBe("FAIL");
+		expect(result.actual).toContain("negative");
+	});
+
+	// A spec that declares transfer but not balance is answered from the
+	// spec: the dependent getter is not called blind, so its absence is not
+	// reported as a trap.
+	it("stops before calling a balance() the spec does not declare", async () => {
+		const result = await transferCheck.run({
+			...ctxWith(sequencedServer([])),
+			specFunctions: ["transfer"],
+		});
+		expect(result.status).toBe("UNVERIFIABLE");
+		expect(result.actual).toContain("declares no balance()");
+	});
+
 	// The distinct path: the read itself throws rather than returning an
 	// unusable answer. The transfer applied, so the hash must survive.
 	it("keeps the transaction hash when an after-read throws", async () => {
@@ -501,7 +568,7 @@ describe("transferCheck", () => {
 			ctxWith(sequencedServer([okResponse(100n), okResponse(5n)])),
 		);
 		expect(result.status).toBe("UNVERIFIABLE");
-		expect(result.actual).toContain("reading the balances afterwards failed");
+		expect(result.actual).toContain("after-state unreadable");
 		expect(result.evidence.txHash).toBe("abc123");
 		expect(result.evidence.error).toContain("stub exhausted");
 	});
@@ -539,7 +606,7 @@ describe("transferCheck, read behind its own transfer", () => {
 		await vi.advanceTimersByTimeAsync(60_000);
 		const result = await running;
 		expect(result.status).toBe("UNVERIFIABLE");
-		expect(result.actual).toContain("unreadable afterwards");
+		expect(result.actual).toContain("after-state unreadable");
 		expect(result.evidence).toMatchObject({ txHash: APPLIED.txHash });
 	});
 });

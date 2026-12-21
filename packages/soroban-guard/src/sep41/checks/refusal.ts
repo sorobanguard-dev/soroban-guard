@@ -43,6 +43,8 @@ export type RefusalReading =
 			readonly txHash?: string;
 			/** Ledger of the transaction, when one reached it. */
 			readonly ledger?: number;
+			/** Ledger of the simulation, when it reached one. */
+			readonly simulationLedger?: number;
 	  };
 
 /**
@@ -133,6 +135,7 @@ export function readRefusal(
 			kind: "inconclusive",
 			actual: `the attempt was refused by the asset's own trustline policy, which says nothing about whether ${wording.rule}`,
 			diagnostics: submitted.diagnostics,
+			simulationLedger: submitted.simulationLedger,
 		};
 	}
 	const { diagnostics, simulationLedger } = submitted;
@@ -167,7 +170,11 @@ export function inconclusiveResult(
 				? {}
 				: { error: reading.diagnostics }),
 			...(reading.txHash === undefined ? {} : { txHash: reading.txHash }),
-			...(reading.ledger === undefined ? {} : { ledger: reading.ledger }),
+			...(reading.ledger === undefined
+				? reading.simulationLedger === undefined
+					? {}
+					: { ledger: reading.simulationLedger }
+				: { ledger: reading.ledger }),
 		},
 		durationMs,
 	};
