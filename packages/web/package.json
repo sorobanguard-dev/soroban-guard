@@ -21,7 +21,7 @@
 		"soroban-guard": "workspace:*"
 	},
 	"devDependencies": {
-		"@types/node": "24.13.4",
+		"@types/node": "26.6.12",
 		"@vitest/coverage-v8": "5.1.2",
 		"astro": "7.4.14",
 		"typescript": "7.0.2",
