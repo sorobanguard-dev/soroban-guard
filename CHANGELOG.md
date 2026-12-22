@@ -15,159 +15,49 @@ log, not here.
 
 ## [Unreleased]
 
+## [0.5.4] — 2026-12-22
+
 ### Added
 
-- `docs/library.md` shows how to run the suite from code: inspect the
-  contract first, stop when it is missing, pass the discovered functions,
-  and redact output before publishing it. A library caller has no
-  network-safety gate of its own, unlike the CLI.
+- `docs/library.md` shows how to run the checks from your own code. Unlike
+  the CLI, a library caller has no network-safety gate of its own.
 
 ### Changed
 
-- `semver` is pinned to 7.8.6 through a workspace override, for
-  GHSA-rfgr-cjwv-66j6 in the website's wallet dependency.
-- The npm package's README links and images point at the release tag it
-  was built from.
+- The npm package's README links and images point at the release they were
+  built from.
+- `semver` is pinned to 7.8.6 for GHSA-rfgr-cjwv-66j6, in the website's
+  wallet dependency.
 
 ### Fixed
 
-- The 0.5.3 note on faucet requests did not say that a read-only run
-  still runs its reads on a known public RPC endpoint that serves a
-  different network. Only signing and faucet funding are refused there.
-- `transfer_from-expired` reads the standing allowance before its setup
-  approval and approves an amount it can tell apart from it. A token that
-  ignores the approval now gets UNVERIFIABLE where it used to get a false
-  FAIL, as long as nothing else changes the allowance between the
-  standing read and the spend. A correct token still gets a verdict.
-- `transfer_from-expired` reports UNVERIFIABLE when its short-lived setup
-  approval lands, or is read back, after the grant's deadline. A refusal
-  of a grant the run never saw live used to count as a PASS.
-- `transfer_from`, `burn_from` and `transfer_from-expired` record a setup
-  approval that landed in `setupTxHash` and `setupLedger`, even when a
-  later read fails and the evidence carries only that receipt. JSON and
-  Markdown reports include the receipt on every row; the terminal text
-  report omits evidence for PASS rows.
-- Refusals record the ledger they were seen at, so a refusal can be placed
-  in time without a transaction hash: a refused confirmation carries
-  `confirmLedger` (the simulation ledger) with no `confirmTxHash`, and a
-  refused setup approval records the simulation ledger in `ledger`. An
-  expiry retry records its own observation's ledger and diagnostics.
-- Terminal control characters are stripped from plain CLI errors and the
-  spender-funding warning, so an RPC message cannot split lines or emit
-  escape sequences; JSON errors remain JSON-encoded.
-- The browser checker refuses a signature that does not say which account
-  signed, so a run cannot measure one account while another signs.
-- The CLI redacts secret keys and its RPC URL in a result's before and
-  after values too, where a check can quote an error.
-- A spender account that cannot be funded no longer stops the run. The
-  CLI warns, and the checks that need that account report it.
-- A balance read of an address with no account on the network, which the
-  Stellar Asset Contract refuses with "account entry is missing", reports
-  UNVERIFIABLE instead of FAIL, in `sep41-balance` and in every check that
-  reads a balance before or after a write.
-- The terminal report keeps a transaction hash on one line when it does
-  not fit beside the row, so it can be copied whole at 80 columns.
-- A proven balance or allowance mismatch, including the run's first
-  negative after-read, stays a FAIL when another after-read fails in the
-  same check; it used to become UNVERIFIABLE. This includes
-  `sep41-transfer-zero-amount` when the recipient's after-read throws and
-  the holder's balance moved.
-- `transfer_from` and `burn_from` read the balances and allowance again
-  after their setup approval, native XLM included, and report UNVERIFIABLE
-  with the setup receipt when the spend is no longer affordable, instead of
-  failing a correct refusal. A standing allowance that lapses, or cannot be
-  read again, before the spend is described as such rather than blamed on
-  an approval that was never sent.
-- A balance read that throws is named once in `sep41-transfer_from`,
-  `sep41-burn_from` and `sep41-transfer_from-unauthorized`, with the error
-  in the evidence, instead of repeating it as "(thrown: …)".
-- When `transfer_from-expired` sees a refused spend after the deadline but
-  `allowance()` still reports a positive amount, the PASS says so. SEP-41
-  says an expired entry should read as 0; the note does not change the
-  verdict.
+- An address with no account on the network no longer makes a Stellar Asset
+  Contract FAIL its balance reads. They report UNVERIFIABLE.
+- `transfer_from-expired` gives a verdict only when it saw its own
+  short-lived approval in place before the deadline. A leftover or
+  already expired approval could cause a wrong FAIL or PASS.
+- `transfer_from` and `burn_from` check again, after their setup approval,
+  that the spend is still affordable, instead of failing a correct refusal.
+- A proven balance or allowance mismatch stays a FAIL when another read
+  fails in the same check.
 - A check that depends on a method the contract does not declare reports
-  UNVERIFIABLE without calling it; the missing method keeps its own
-  NOT_IMPLEMENTED row.
-- `supportsColor` no longer throws where there is no Node `process`, such
-  as in a browser.
-- `--help` says to unset both `OWNER_SECRET` and `SPENDER_SECRET` to disable
-  signed checks, and describes exit code 2 as incomplete evidence or a run
-  that could not finish.
-- The browser checker's result details show the confirming approval's
-  transaction as an explorer link, plus its ledger and resulting state when
-  the check records them, as the copied reports already did.
-- In the browser checker, a field with an error now references the error
-  message for assistive technology, and references its hint again once it
-  is valid.
-- The browser checker's copy buttons announce whether the report was
-  copied; when the clipboard is blocked, the report text is left selected
-  so it can still be copied.
-- The browser checker stops waiting for the wallet's network after five
-  seconds if the extension does not answer, and reports the wallet as
-  missing instead of hanging.
-- The homepage's recorded run no longer links its rows to transactions from
-  a different contract's run. Its rows have no transaction links.
-- A browser run that proceeds with reads only, because the wallet holds
-  none of the token, signs nothing and sets up no second account: the
-  write checks report that they need a signing key instead. The click
-  that confirms reads only stays reads only even if the balance has
-  changed or become unreadable since the page asked, and the offer is
-  bound to the account and contract it was shown for: a wallet switch or
-  a contract edit runs nothing until the visitor chooses again.
-- A reads-only browser run no longer needs half an XLM for fees, since it
-  signs nothing; the fee check applies to signed runs. Its rows suggest a
-  funded holder for a signed run instead of telling a connected wallet to
-  connect.
-- The browser checker's counterparty field drops its error as soon as the
-  address is corrected or cleared, without another submit.
-- The browser checker's result details show a setup approval's
-  transaction and ledger, so a row whose only landed transaction was the
-  setup still links to it.
-- After a browser run, the send-back from the temporary second account is
-  confirmed by reading both balances. A send-back the token accepted
-  without moving the units, or that cannot be verified, keeps the retry.
-  No attempt sends more than the temporary account held at its lowest
-  reading, starting from the amount the first transfer back tried to send,
-  and no read older than the latest one seen is trusted, even when the
-  wallet's read beside it failed. A balance that rose is reported instead
-  of sent. The cleanup is judged against what the temporary account held
-  when it began: when that account is empty but the wallet was credited
-  less over all attempts, the cleanup ends and reports the shortfall, and
-  a credit larger than what was sent back is reported as measured. A
-  wallet reading from an older ledger than the temporary account reading
-  it is paired with is treated as unknown rather than as a shortfall, and
-  keeps the retry without resending anything.
-- A confirmed reads-only click runs even when the balance request fails,
-  and says so when the wallet's balance changed since the prompt.
-- Correcting the counterparty field also clears its error from the status
-  line.
-- A check hint that names `OWNER_SECRET` is reworded for the browser up to
-  the end of its own clause, so advice that follows it stays.
-- The recorded results page links a confirming approval's transaction as
-  well as the first one.
-- The homepage describes exit code 2 and SKIPPED as incomplete evidence or
-  a run that could not finish, including a write held back while an
-  earlier transaction is pending. Its CLI progress link reaches the
-  example in `docs/usage.md`, the recorded run's name and symbol rows match
-  the current string rule, and the demo copy describes five units as the
-  faucet amount a full run starts with.
-- In the browser checker, a transaction lookup that finds a write did not
-  go through is now shown as an error.
-- Browser explanations also recognise network refusals named in camelCase,
-  such as `txInsufficientFee`, alongside the snake_case codes in wallet
-  error dumps.
-- The browser checker's before-you-run warning says that the approve check
-  overwrites any standing allowance, and that a named counterparty, which
-  cannot sign on the page, may keep up to 2 units of spending authority for
-  17,280 ledgers because the expiry test cannot run. It recommends a
-  spender you control, then checking the grant afterwards or revoking it
-  with a wallet-signed `approve` of 0.
-- A hint for a check that needs a second signing account says, in a
-  signed run, to leave the counterparty field empty so the page supplies
-  one, and in a reads-only run that the page cannot supply one; both
-  point at the CLI keys as the alternative.
-- After a run with a token balance, the next run holding none asks for the
-  reads-only confirmation again.
+  UNVERIFIABLE without calling it.
+- A spender account that cannot be funded no longer stops the run.
+- Reports keep the setup approval's transaction, and the ledger a refusal
+  was seen at.
+- Secret keys and the RPC URL are also redacted from before and after
+  values, and control characters are stripped from plain CLI errors.
+- The browser checker's reads-only run signs nothing, needs no XLM for fees,
+  and stops if the wallet account or contract changed since it was offered.
+- The browser checker confirms that the temporary account's tokens came
+  back by reading both balances, and keeps the retry while that is unknown.
+- The browser checker refuses a signature that does not name its account,
+  and no longer hangs when the wallet extension does not answer.
+- The browser checker's field errors and copy buttons work with screen
+  readers, and its warnings explain what the approve check leaves behind.
+- Correction to 0.5.3: a read-only run still reads from a known public RPC
+  endpoint that serves a different network. Only signing and faucet funding
+  are refused there.
 
 ## [0.5.3] — 2026-12-11
 
