@@ -15,13 +15,25 @@ log, not here.
 
 ## [Unreleased]
 
+### Added
+
+- `docs/library.md` shows how to run the suite from code: inspect the
+  contract first, stop when it is missing, pass the discovered functions,
+  and redact output before publishing it. A library caller has no
+  network-safety gate of its own, unlike the CLI.
+
 ### Changed
 
 - `semver` is pinned to 7.8.6 through a workspace override, for
   GHSA-rfgr-cjwv-66j6 in the website's wallet dependency.
+- The npm package's README links and images point at the release tag it
+  was built from.
 
 ### Fixed
 
+- The 0.5.3 note on faucet requests did not say that a read-only run
+  still runs its reads on a known public RPC endpoint that serves a
+  different network. Only signing and faucet funding are refused there.
 - `transfer_from-expired` reads the standing allowance before its setup
   approval and approves an amount it can tell apart from it. A token that
   ignores the approval now gets UNVERIFIABLE where it used to get a false

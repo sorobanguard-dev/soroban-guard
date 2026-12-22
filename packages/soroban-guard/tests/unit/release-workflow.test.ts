@@ -206,6 +206,61 @@ describe.skipIf(process.platform === "win32")(
 			expect(result.uploads).toBe("");
 		});
 
+		it("reports only the integrity mismatch when the registry version was already there", () => {
+			const result = publish({ replies: ["200"], registryMatches: false });
+			expect(result.status, result.output).toBe(1);
+			expect(result.output).toContain(
+				"The registry version differs from the tested tarball.",
+			);
+			expect(result.output).not.toMatch(/rerun|repacked/);
+			expect(result.uploads).toBe("");
+		});
+
+		it("reads the Node version from .nvmrc and builds the site in the package job", () => {
+			const [packageJob = "", publishJob = ""] = workflow.split("\n  publish:");
+			for (const job of [packageJob, publishJob]) {
+				expect(job).not.toContain("node-version: 24");
+			}
+			expect(publishJob).toContain("node-version-file: .nvmrc");
+			expect(publishJob.indexOf("actions/checkout@")).toBeGreaterThan(-1);
+			expect(publishJob.indexOf("actions/checkout@")).toBeLessThan(
+				publishJob.indexOf("actions/setup-node@"),
+			);
+			expect(packageJob).toContain("pnpm --filter @soroban-guard/web build");
+		});
+
+		// A failed-job retry reruns only publish, which still reads the
+		// package job's outputs from the attempt that tested the tarball. So
+		// publish must fetch that upload by its id and check the digest the
+		// same attempt recorded: an artifact chosen by name could be another
+		// attempt's bytes.
+		it("publishes the artifact the package job uploaded, selected by id", () => {
+			const [packageJob = "", publishJob = ""] = workflow.split("\n  publish:");
+			expect(packageJob).toContain(
+				"artifact-id: ${{ steps.upload.outputs.artifact-id }}",
+			);
+			expect(packageJob).toContain(
+				"integrity: ${{ steps.pack.outputs.integrity }}",
+			);
+			const upload = packageJob.slice(
+				packageJob.indexOf("actions/upload-artifact@"),
+			);
+			expect(upload).toMatch(/\n\s+id: upload\n/);
+			expect(upload).toContain("${{ github.run_attempt }}");
+
+			const download = publishJob.slice(
+				publishJob.indexOf("actions/download-artifact@"),
+				publishJob.indexOf("- name: Publish the tested tarball"),
+			);
+			expect(download).toContain(
+				"artifact-ids: ${{ needs.package.outputs.artifact-id }}",
+			);
+			expect(download).not.toMatch(/^\s+name:/m);
+			expect(publishStep).toContain(
+				"EXPECTED_INTEGRITY: ${{ needs.package.outputs.integrity }}",
+			);
+		});
+
 		it("fails on an initial server error instead of retrying", () => {
 			const result = publish({ replies: ["500"] });
 			expect(result.status).toBe(1);
