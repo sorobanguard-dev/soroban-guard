@@ -1,6 +1,16 @@
-import { readFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import {
+	copyFileSync,
+	mkdirSync,
+	mkdtempSync,
+	readFileSync,
+	rmSync,
+	writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { absoluteLinks } from "../../scripts/readme-links.ts";
+import { absoluteLinks, versionUrls } from "../../scripts/readme-links.ts";
 
 /**
  * The published README: npmjs.com resolves a relative link against the
@@ -90,6 +100,62 @@ describe("absoluteLinks", () => {
 			text: readme,
 			changed: 0,
 		});
+	});
+
+	it("points staged links at the package version tag", () => {
+		const urls = versionUrls("0.5.4");
+		expect(urls).toEqual({
+			repo: "https://github.com/sorobanguard-dev/soroban-guard/blob/v0.5.4/",
+			raw: "https://raw.githubusercontent.com/sorobanguard-dev/soroban-guard/v0.5.4/",
+		});
+		expect(
+			absoluteLinks("[x](docs/u.md) ![i](a.svg)", urls.repo, urls.raw).text,
+		).toBe(
+			"[x](https://github.com/sorobanguard-dev/soroban-guard/blob/v0.5.4/docs/u.md) ![i](https://raw.githubusercontent.com/sorobanguard-dev/soroban-guard/v0.5.4/a.svg)",
+		);
+	});
+
+	it("stages version-tagged links when prepare-package runs", () => {
+		const root = mkdtempSync(join(tmpdir(), "soroban-prepare-"));
+		try {
+			const pkgDir = join(root, "packages", "soroban-guard");
+			const scriptsDir = join(pkgDir, "scripts");
+			mkdirSync(scriptsDir, { recursive: true });
+			copyFileSync(
+				new URL("../../scripts/prepare-package.mjs", import.meta.url),
+				join(scriptsDir, "prepare-package.mjs"),
+			);
+			copyFileSync(
+				new URL("../../scripts/readme-links.ts", import.meta.url),
+				join(scriptsDir, "readme-links.ts"),
+			);
+			writeFileSync(
+				join(root, "package.json"),
+				JSON.stringify({ type: "module" }),
+			);
+			writeFileSync(
+				join(pkgDir, "package.json"),
+				JSON.stringify({ version: "9.9.9" }),
+			);
+			writeFileSync(join(root, "README.md"), "[x](docs/u.md) ![i](a.svg)\n");
+			writeFileSync(join(root, "LICENSE"), "license\n");
+
+			const run = spawnSync(
+				process.execPath,
+				[join(scriptsDir, "prepare-package.mjs")],
+				{ encoding: "utf8" },
+			);
+
+			expect(run.status, run.stderr).toBe(0);
+			const staged = readFileSync(join(pkgDir, "README.md"), "utf8");
+			expect(staged).toContain("blob/v9.9.9/docs/u.md");
+			expect(staged).toContain(
+				"raw.githubusercontent.com/sorobanguard-dev/soroban-guard/v9.9.9/a.svg",
+			);
+			expect(staged).not.toContain("blob/main/");
+		} finally {
+			rmSync(root, { recursive: true, force: true });
+		}
 	});
 
 	it("leaves no relative reference in the real README", () => {

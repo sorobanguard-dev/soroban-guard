@@ -32,7 +32,16 @@ export function readmeImages(): Record<string, string> {
 	return {
 		"hero.svg": heroSvg(set.results, set.contractId),
 		"results.svg": resultsSvg(
-			TOKENS.map((name) => ({ name, summary: recorded(name).summary })),
+			TOKENS.map((name) => {
+				const run = recorded(name);
+				return {
+					name,
+					summary: run.summary,
+					failing: run.results
+						.filter((result) => result.status === "FAIL")
+						.map((result) => result.id.replace(/^sep41-/, "")),
+				};
+			}),
 		),
 	};
 }
