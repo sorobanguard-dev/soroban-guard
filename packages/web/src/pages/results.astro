@@ -125,6 +125,12 @@ const description = `SEP-41 conformance of ${CONFORMANCE_RUNS.length} testnet co
 							</div>
 							<p>{cell.actual}</p>
 							{cell.txHash !== undefined && <a href={`${EXPLORER_TX}${cell.txHash}`}>View transaction <span aria-hidden="true">↗</span></a>}
+							{cell.confirmTxHash !== undefined && (
+								<>
+									{" "}
+									<a href={`${EXPLORER_TX}${cell.confirmTxHash}`}>View confirmation <span aria-hidden="true">↗</span></a>
+								</>
+							)}
 						</li>
 					))}
 				</ul>
@@ -188,6 +194,15 @@ const description = `SEP-41 conformance of ${CONFORMANCE_RUNS.length} testnet co
 														aria-label={`${run.name.toUpperCase()}, ${row.member}${row.qualifier ? ` ${row.qualifier}` : ""}, ${SR_LABEL[cell.status]}. View transaction.`}
 													>
 														{mark}
+													</a>
+												)}
+												{cell.confirmTxHash !== undefined && (
+													<a
+														class="confirm-link"
+														href={`${EXPLORER_TX}${cell.confirmTxHash}`}
+														aria-label={`${run.name.toUpperCase()}, ${row.member}${row.qualifier ? ` ${row.qualifier}` : ""}, ${SR_LABEL[cell.status]}. View confirmation transaction.`}
+													>
+														<span aria-hidden="true">↗</span>
 													</a>
 												)}
 											</td>

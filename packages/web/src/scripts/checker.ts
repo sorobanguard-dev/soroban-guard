@@ -253,10 +253,14 @@ function showCleanup(cleanup: Cleanup): void {
 	refreshRunButton();
 	refreshFaucet();
 	if ("returned" in cleanup) {
-		progress.textContent =
+		const sent =
 			cleanup.returned > 0n
 				? `The temporary second account sent ${cleanup.returned} unit${cleanup.returned === 1n ? "" : "s"} back to your wallet.`
 				: "";
+		progress.textContent =
+			cleanup.discrepancy === undefined
+				? sent
+				: `${sent} But ${pageText(cleanup.discrepancy)}.`;
 		return;
 	}
 	progress.textContent = `The temporary second account could not send its units back to your wallet: ${pageText(cleanup.failed)}`;
@@ -286,6 +290,14 @@ function showCleanup(cleanup: Cleanup): void {
 		button.textContent = "Sending back…";
 		try {
 			showCleanup(await retry());
+		} catch (error) {
+			// Every retry path settles into a Cleanup; anything that throws
+			// instead must not leave the button disabled and the key out of
+			// reach. The same cleanup is offered again, with what stopped it.
+			showCleanup({
+				...cleanup,
+				failed: `${cleanup.failed}; the last attempt stopped: ${errorText(error)}`,
+			});
 		} finally {
 			returning = false;
 			refreshRunButton();
@@ -296,11 +308,15 @@ function showCleanup(cleanup: Cleanup): void {
 }
 
 /**
- * The `contract:wallet` pair whose empty balance the visitor has already
- * been told about. The first Run with no balance explains and stops; a
- * second for the same pair means "run the reads anyway".
+ * The reads-only choice the page offered: the contract and wallet it was
+ * made for. The next Run is bound to exactly this offer. If either changed
+ * in the meantime, nothing runs until the visitor has seen the new offer,
+ * because a zero-balance prompt for one account must never become a signed
+ * run for another.
  */
-let readsOnlyConfirmed = "";
+let readsOnlyOffer:
+	| { readonly contractId: string; readonly account: string }
+	| undefined;
 
 /**
  * The contract the last run assessed.
@@ -437,13 +453,21 @@ const MIN_SPENDABLE = STROOPS_PER_XLM / 2n;
  * Not held to `readsFrom`: no verdict rests on this estimate, and a
  * transaction a cleanup left open moves it by little more than a fee.
  */
+const NO_ACCOUNT =
+	"This wallet's account does not exist on Testnet yet. Fund it with Friendbot, then run again.";
+
 async function xlmShortfall(address: string): Promise<string | undefined> {
 	const spendable = await spendableXlm(TESTNET_RPC, address);
 	if (spendable === null) {
 		// Friendbot creates an account; it cannot top one up, which is why
 		// this case gets its own advice rather than the shortfall below.
-		return "This wallet's account does not exist on Testnet yet. Fund it with Friendbot, then run again.";
+		return NO_ACCOUNT;
 	}
+	return feeShortfall(spendable);
+}
+
+/** The fee advice for an account that exists, or nothing when it can pay. */
+function feeShortfall(spendable: bigint): string | undefined {
 	if (spendable >= MIN_SPENDABLE) {
 		return undefined;
 	}
@@ -525,7 +549,7 @@ async function showSettlement(
 		} else {
 			setWalletState(
 				`${name} ${txHash} did not go through: ${settlement.failed}.`,
-				"ready",
+				"error",
 			);
 		}
 		return;
@@ -547,21 +571,68 @@ async function showSettlement(
 	);
 }
 
+const CONTRACT_HINT = "contract-hint";
+const SPENDER_HINT = "spender-hint";
+const CONTRACT_ERROR = REQUIRED_IDS.contractError;
+const SPENDER_ERROR = REQUIRED_IDS.spenderError;
+
+/**
+ * Give a field its own error element with the reason it is invalid, and
+ * point the field at that element. Each field holds its own text, so a
+ * later status message cannot overwrite it. A valid field points back at
+ * its hint and its error element is cleared.
+ */
+function markInvalid(
+	input: HTMLInputElement,
+	errorId: string,
+	message: string,
+): void {
+	input.setAttribute("aria-invalid", "true");
+	input.setAttribute("aria-describedby", errorId);
+	el<HTMLElement>(errorId).textContent = pageText(message);
+}
+
+function markValid(
+	input: HTMLInputElement,
+	hint: string,
+	errorId: string,
+): void {
+	input.removeAttribute("aria-invalid");
+	input.setAttribute("aria-describedby", hint);
+	el<HTMLElement>(errorId).textContent = "";
+}
+
 // Typing an address is half the precondition, so the button tracks it.
 contractInput.addEventListener("input", () => {
-	contractInput.removeAttribute("aria-invalid");
+	markValid(contractInput, CONTRACT_HINT, CONTRACT_ERROR);
 	refreshRunButton();
 	refreshFaucet();
 	// The likeliest wrong paste for a classic asset: its issuer's G-address
 	// sits right beside it everywhere the asset is listed, and it is the
 	// same length. A greyed-out button said nothing about why.
 	if (looksLikeAccountId(contractInput.value)) {
-		contractInput.setAttribute("aria-invalid", "true");
-		setWalletState(
-			"That is an account address (it starts with G), not a token contract. A token's contract ID starts with C — for a classic asset like USDC, use its Stellar Asset Contract ID, not the issuer's address.",
-			"error",
-		);
+		const message =
+			"That is an account address (it starts with G), not a token contract. A token's contract ID starts with C — for a classic asset like USDC, use its Stellar Asset Contract ID, not the issuer's address.";
+		markInvalid(contractInput, CONTRACT_ERROR, message);
+		setWalletState(message, "error");
 	}
+});
+
+const SPENDER_INVALID =
+	"The counterparty must be an account address — 56 characters beginning with G — or empty.";
+
+// A corrected counterparty clears its own error as it is typed: the field's
+// message, aria-invalid, and the status line when it still shows that same
+// message. Any other status message stays.
+spenderInput.addEventListener("input", () => {
+	const value = spenderInput.value.trim();
+	if (value === "" || looksLikeAccountId(value)) {
+		markValid(spenderInput, SPENDER_HINT, SPENDER_ERROR);
+		if (walletState.textContent === pageText(SPENDER_INVALID)) {
+			setWalletState("");
+		}
+	}
+	refreshRunButton();
 });
 
 useDemoButton.addEventListener("click", () => {
@@ -590,6 +661,9 @@ faucetButton.addEventListener("click", async () => {
 		return;
 	}
 	claiming = true;
+	// Claiming tokens is the full-run path the reads-only prompt offers, so
+	// it withdraws that prompt: the next Run reads the balance afresh.
+	readsOnlyOffer = undefined;
 	refreshRunButton();
 	faucetButton.disabled = true;
 	faucetButton.textContent =
@@ -631,13 +705,39 @@ faucetButton.addEventListener("click", async () => {
 	}
 });
 
+const WALLET_NETWORK_TIMEOUT_MS = 5_000;
+
+/**
+ * `walletNetwork()` with a deadline: a removed or unresponsive extension
+ * never answers, and the run would wait forever. The timeout reports the
+ * same wallet-missing error the install path does.
+ */
+async function walletNetworkInTime() {
+	let timer: ReturnType<typeof setTimeout> | undefined;
+	try {
+		return await Promise.race([
+			walletNetwork(),
+			new Promise<never>((_resolve, reject) => {
+				timer = setTimeout(
+					() => reject(new WalletError(WALLET_MISSING)),
+					WALLET_NETWORK_TIMEOUT_MS,
+				);
+			}),
+		]);
+	} finally {
+		if (timer !== undefined) {
+			clearTimeout(timer);
+		}
+	}
+}
+
 /**
  * A wallet on the wrong network would sign transactions this page then
  * submits to testnet, which fails in a way that looks like a contract
  * problem. Refusing here keeps that out of the report.
  */
 async function requireTestnet(): Promise<void> {
-	const network = await walletNetwork();
+	const network = await walletNetworkInTime();
 	if (network.networkPassphrase !== TESTNET_PASSPHRASE) {
 		throw new WalletError(
 			`Varial is on ${network.network}. Switch it to Testnet before signing.`,
@@ -686,7 +786,10 @@ connectButton.addEventListener("click", async () => {
  * are already on screen when the page loads, and animating them in would
  * hide the argument until the animation finished.
  */
-function renderRow(result: CheckResult): HTMLLIElement {
+function renderRow(
+	result: CheckResult,
+	{ readsOnly = false }: { readonly readsOnly?: boolean } = {},
+): HTMLLIElement {
 	const row = document.createElement("li");
 	row.className = "row landing";
 	row.dataset.v = result.status;
@@ -725,7 +828,7 @@ function renderRow(result: CheckResult): HTMLLIElement {
 	actual.className = "said";
 	// In the browser's words: no OWNER_SECRET here, only a wallet and a
 	// counterparty field. The exports keep the suite's own wording.
-	actual.textContent = forBrowser(result.actual);
+	actual.textContent = forBrowser(result.actual, { readsOnly });
 	// A skipped row is this run failing, and the visitor needs its reason
 	// to act on: a rejected Freighter prompt and a dropped connection are
 	// different things to fix. The reason goes on the row itself (first
@@ -739,7 +842,7 @@ function renderRow(result: CheckResult): HTMLLIElement {
 		const reason =
 			explainFailure(failure) ??
 			(firstLine.length > 160 ? `${firstLine.slice(0, 157)}…` : firstLine);
-		actual.textContent = `${forBrowser(result.actual)}: ${reason}`;
+		actual.textContent = `${forBrowser(result.actual, { readsOnly })}: ${reason}`;
 	}
 
 	const why = document.createElement("button");
@@ -796,18 +899,52 @@ function renderRow(result: CheckResult): HTMLLIElement {
 
 	// A transaction hash is the one piece of evidence a reader can take to
 	// an explorer and check for themselves, so it is a link rather than text.
-	const handle = result.evidence.txHash;
-	if (handle !== undefined && handle !== "") {
-		const txTerm = document.createElement("dt");
-		txTerm.textContent = "TRANSACTION";
-		const txValue = document.createElement("dd");
+	const appendTransaction = (label: string, handle: string): void => {
+		const term = document.createElement("dt");
+		term.textContent = label;
+		const value = document.createElement("dd");
 		const link = document.createElement("a");
 		link.href = `https://stellar.expert/explorer/testnet/tx/${handle}`;
 		link.rel = "noopener noreferrer";
 		link.target = "_blank";
 		link.textContent = handle;
-		txValue.append(link);
-		list.append(txTerm, txValue);
+		value.append(link);
+		list.append(term, value);
+	};
+	const setup = result.evidence.setupTxHash;
+	if (setup !== undefined && setup !== "") {
+		appendTransaction("SETUP TRANSACTION", setup);
+	}
+	if (result.evidence.setupLedger !== undefined) {
+		const term = document.createElement("dt");
+		term.textContent = "SETUP LEDGER";
+		const value = document.createElement("dd");
+		value.textContent = String(result.evidence.setupLedger);
+		list.append(term, value);
+	}
+	const handle = result.evidence.txHash;
+	if (handle !== undefined && handle !== "") {
+		appendTransaction("TRANSACTION", handle);
+	}
+	const confirming = result.evidence.confirmTxHash;
+	if (confirming !== undefined && confirming !== "") {
+		appendTransaction("CONFIRM TRANSACTION", confirming);
+	}
+	if (result.evidence.confirmLedger !== undefined) {
+		const term = document.createElement("dt");
+		term.textContent = "CONFIRM LEDGER";
+		const value = document.createElement("dd");
+		value.textContent = String(result.evidence.confirmLedger);
+		list.append(term, value);
+	}
+	for (const [key, value] of Object.entries(
+		result.evidence.confirmAfter ?? {},
+	)) {
+		const term = document.createElement("dt");
+		term.textContent = `${key} (confirm after, base units)`;
+		const confirmed = document.createElement("dd");
+		confirmed.textContent = value;
+		list.append(term, confirmed);
 	}
 
 	// The same link the recorded rows carry: from a live verdict to the
@@ -830,7 +967,10 @@ function renderRow(result: CheckResult): HTMLLIElement {
 	return row;
 }
 
-function renderSummary(results: readonly CheckResult[]): void {
+function renderSummary(
+	results: readonly CheckResult[],
+	{ readsOnly = false }: { readonly readsOnly?: boolean } = {},
+): void {
 	const {
 		label,
 		exitCode,
@@ -856,7 +996,7 @@ function renderSummary(results: readonly CheckResult[]): void {
 			const check = checkAnchor(result.id);
 			link.href = `#live-check-${check}`;
 			link.textContent = check;
-			item.append(link, ` — ${forBrowser(result.actual)}`);
+			item.append(link, ` — ${forBrowser(result.actual, { readsOnly })}`);
 			return item;
 		}),
 	);
@@ -925,25 +1065,21 @@ form.addEventListener("submit", async (event) => {
 
 	const contractId = contractInput.value.trim();
 	if (!looksLikeContractId(contractId)) {
-		contractInput.setAttribute("aria-invalid", "true");
-		setWalletState(
-			"That does not look like a contract id — 56 characters beginning with C.",
-			"error",
-		);
+		const message =
+			"That does not look like a contract id — 56 characters beginning with C.";
+		markInvalid(contractInput, CONTRACT_ERROR, message);
+		setWalletState(message, "error");
 		return;
 	}
-	contractInput.removeAttribute("aria-invalid");
+	markValid(contractInput, CONTRACT_HINT, CONTRACT_ERROR);
 
 	const spenderRaw = spenderInput.value.trim();
 	if (spenderRaw !== "" && !looksLikeAccountId(spenderRaw)) {
-		spenderInput.setAttribute("aria-invalid", "true");
-		setWalletState(
-			"The counterparty must be an account address — 56 characters beginning with G — or empty.",
-			"error",
-		);
+		markInvalid(spenderInput, SPENDER_ERROR, SPENDER_INVALID);
+		setWalletState(SPENDER_INVALID, "error");
 		return;
 	}
-	spenderInput.removeAttribute("aria-invalid");
+	markValid(spenderInput, SPENDER_HINT, SPENDER_ERROR);
 
 	// Starting the suite discards the temporary key and its recovery action.
 	const owing = owed.pending();
@@ -977,6 +1113,9 @@ form.addEventListener("submit", async (event) => {
 	lastResults = [];
 	lastRanAt = "";
 	ranAgainst = contractId;
+	// The selected text a blocked copy left behind is the old report's,
+	// so a new run takes it down with the results it replaces.
+	removeCopyFallback();
 
 	try {
 		// The wallet's network is checked at connect time, but a visitor can
@@ -998,19 +1137,22 @@ form.addEventListener("submit", async (event) => {
 		}
 
 		/*
-		 * A wallet with none of the token cannot exercise a single write, and
-		 * running anyway printed eleven rows of "?" that read as a broken
-		 * tool. Said once, before anything is signed. On the demo token the
-		 * fix is one click away, so the run stops and points at it; on any
-		 * other token the reads are still worth having, so it runs and says
-		 * what to expect.
+		 * A wallet with none of the token can exercise almost no write: most
+		 * need a balance to move, though approve needs none. Running anyway
+		 * printed eleven rows of "?" that read as a broken tool. Said once,
+		 * before anything is signed. On the demo token the fix is one click
+		 * away, so the run stops and points at it; on any other token the
+		 * reads are still worth having, so it runs and says what to expect.
 		 */
 		progress.textContent = "Reading this wallet's balances…";
-		const feeProblem = await xlmShortfall(signingAs);
-		if (feeProblem !== undefined) {
+		// Every run, reads-only included, needs the account to exist. Asked
+		// first, so a new wallet gets the Friendbot advice instead of the
+		// token read's "Account not found".
+		const spendable = await spendableXlm(TESTNET_RPC, signingAs);
+		if (spendable === null) {
 			report.hidden = true;
 			progress.textContent = "";
-			setWalletState(feeProblem, "error");
+			setWalletState(NO_ACCOUNT, "error");
 			return;
 		}
 		const target = heldTo({
@@ -1018,47 +1160,92 @@ form.addEventListener("submit", async (event) => {
 			rpcUrl: TESTNET_RPC,
 			networkPassphrase: TESTNET_PASSPHRASE,
 		});
-		const held = await tokenBalance(target, signingAs);
-		// A full run spends five units, so on the demo token anything short
-		// of that runs dry partway and the last checks report an empty
-		// account. Topping up is one click, so the page asks for it first.
+		// A confirmation binds exactly the account and contract it was
+		// offered for. A wallet switch (or an edited contract field) since
+		// the prompt means this click is not the one the visitor agreed to:
+		// stop before any token read, setup or signature, and let them
+		// choose again.
+		const offered = readsOnlyOffer;
 		if (
-			held !== undefined &&
-			held < BigInt(DEMO_FAUCET_UNITS) &&
-			isDemoContract(contractId)
+			offered !== undefined &&
+			(offered.contractId !== contractId || offered.account !== signingAs)
 		) {
+			readsOnlyOffer = undefined;
 			report.hidden = true;
 			progress.textContent = "";
-			refreshFaucet();
+			const changed = [
+				...(offered.account === signingAs
+					? []
+					: [
+							`the wallet is now connected as ${signingAs}, not ${offered.account}`,
+						]),
+				...(offered.contractId === contractId
+					? []
+					: [`the contract is now ${contractId}, not ${offered.contractId}`]),
+			].join(", and ");
 			setWalletState(
-				held === 0n
-					? `This wallet holds no VULN yet, so the writes have nothing to move. Press "Get ${DEMO_FAUCET_UNITS} test VULN", then run again.`
-					: `This wallet holds ${held} VULN and a full run spends ${DEMO_FAUCET_UNITS}. Press "Get ${DEMO_FAUCET_UNITS} test VULN" to top up, then run again.`,
+				`Since the reads-only offer, ${changed}. Nothing ran. Press Run again to start over with the current account and contract.`,
 				"error",
 			);
 			return;
 		}
-		/*
-		 * Any other token, and none of it in the wallet: eleven of sixteen
-		 * checks cannot run, and the result is a wall of "?". The recorded
-		 * fixture on the home page is the usual case — its mint is
-		 * admin-only — so the page stops once, says why, and points at the
-		 * demo token. Pressing Run again for the same pair runs the reads.
-		 */
-		const pair = `${contractId}:${signingAs}`;
-		if (held === 0n && readsOnlyConfirmed !== pair) {
-			readsOnlyConfirmed = pair;
+		const confirmed = offered !== undefined;
+		let held: bigint | undefined;
+		if (confirmed) {
+			readsOnlyOffer = undefined;
+			held = await tokenBalance(target, signingAs).catch(() => undefined);
+			if (held !== undefined && held > 0n) {
+				setWalletState(
+					`Running the reads only, as you confirmed. This wallet now holds ${held} of this token, so press Run again for a full run.`,
+					"ready",
+				);
+			}
+		} else {
+			held = await tokenBalance(target, signingAs);
+		}
+		if (!confirmed && held === 0n) {
+			readsOnlyOffer = { contractId, account: signingAs };
 			report.hidden = true;
 			progress.textContent = "";
+			const fullRunAdvice = isDemoContract(contractId)
+				? `For a full run, press “Get ${DEMO_FAUCET_UNITS} test VULN” above; the faucet gives any wallet the ${DEMO_FAUCET_UNITS} units a run starts with.`
+				: "For a full run, get tokens into this wallet, or use the CLI with a funded holder.";
 			setWalletState(
-				"This wallet holds none of this token, so the eleven checks that write cannot run. For a full run, press “Use the demo token” above — its faucet gives any wallet what a run needs. Or press Run again to run the reads only.",
+				`This wallet holds none of this token, so this page offers only the reads. ${fullRunAdvice} Or press Run again to run the reads only: nothing will be signed, no second account will be set up, and the write checks will report the missing signing key.`,
 				"error",
 			);
 			return;
 		}
-		if (held === 0n) {
+		const readsOnly = confirmed;
+		if (readsOnly) {
 			progress.textContent =
-				"Running the reads only — this wallet holds none of this token.";
+				"Running the reads only. Nothing will be signed for this run.";
+		} else {
+			// A signed run needs the wallet to cover fees. Reads-only signs
+			// nothing, so the half-XLM gate applies only here. Reads still
+			// need the account to exist, which `tokenBalance` already
+			// establishes by loading it.
+			if (
+				held !== undefined &&
+				held < BigInt(DEMO_FAUCET_UNITS) &&
+				isDemoContract(contractId)
+			) {
+				report.hidden = true;
+				progress.textContent = "";
+				refreshFaucet();
+				setWalletState(
+					`This wallet holds ${held} VULN; a full run starts with at least ${DEMO_FAUCET_UNITS} VULN, which is what the faucet gives. Press "Get ${DEMO_FAUCET_UNITS} test VULN" to top up, then run again.`,
+					"error",
+				);
+				return;
+			}
+			const feeProblem = feeShortfall(spendable);
+			if (feeProblem !== undefined) {
+				report.hidden = true;
+				progress.textContent = "";
+				setWalletState(feeProblem, "error");
+				return;
+			}
 		}
 
 		// An address that names nothing is a usage error, not a verdict, and
@@ -1085,10 +1272,13 @@ form.addEventListener("submit", async (event) => {
 				...target,
 				inspected,
 				ownerAddress: signingAs,
+				...(readsOnly ? { ownerSigner: null } : {}),
 				...(spenderRaw === "" ? {} : { spenderAddress: spenderRaw }),
 			},
 			(completed, total) => {
-				progress.textContent = `${completed} of ${total} checks complete. Approve each wallet prompt in Varial.`;
+				progress.textContent = readsOnly
+					? `${completed} of ${total} checks complete.`
+					: `${completed} of ${total} checks complete. Approve each wallet prompt in Varial.`;
 			},
 			(stage) => {
 				progress.textContent = stage;
@@ -1098,8 +1288,10 @@ form.addEventListener("submit", async (event) => {
 		lastResults = outcome.results;
 		lastRanAt = new Date().toISOString();
 		progress.textContent = "";
-		rows.replaceChildren(...outcome.results.map(renderRow));
-		renderSummary(outcome.results);
+		rows.replaceChildren(
+			...outcome.results.map((result) => renderRow(result, { readsOnly })),
+		);
+		renderSummary(outcome.results, { readsOnly });
 		// The temporary second account's units go back to the holder; say
 		// whether they did, since they were the visitor's to begin with.
 		if (outcome.cleanup !== undefined) {
@@ -1153,15 +1345,50 @@ form.addEventListener("submit", async (event) => {
 	}
 });
 
+/** The one field a blocked copy leaves selected, reused by the next one. */
+let copyFallback: HTMLTextAreaElement | undefined;
+
+/** Take the blocked-copy field down and forget it, so the next one is fresh. */
+function removeCopyFallback(): void {
+	if (copyFallback !== undefined) {
+		copyFallback.remove();
+		copyFallback = undefined;
+	}
+}
+
 async function copy(text: string, button: HTMLButtonElement): Promise<void> {
 	const original = button.textContent ?? "";
 	try {
 		await navigator.clipboard.writeText(text);
+		removeCopyFallback();
 		button.textContent = "Copied";
+		setWalletState("Copied the report to the clipboard.", "ready");
 	} catch {
-		// Clipboard access is denied in some contexts, and silently doing
-		// nothing would read as a broken button.
-		button.textContent = "Copy blocked";
+		// Clipboard access is denied in some contexts. Leave the text
+		// selected in a field the visitor can copy from, the way the
+		// command buttons fall back to a selection. The field is created
+		// and appended once; later blocked copies only refill it.
+		if (copyFallback === undefined) {
+			copyFallback = document.createElement("textarea");
+			copyFallback.setAttribute("readonly", "");
+			copyFallback.setAttribute("aria-label", "Report text for manual copying");
+			copyFallback.setAttribute("aria-describedby", REQUIRED_IDS.walletState);
+			copyFallback.style.position = "fixed";
+			copyFallback.style.bottom = "1rem";
+			copyFallback.style.left = "1rem";
+			copyFallback.style.width = "min(90vw, 40rem)";
+			copyFallback.style.height = "12rem";
+			copyFallback.style.zIndex = "10";
+			document.body.append(copyFallback);
+		}
+		const area = copyFallback;
+		area.value = text;
+		area.select();
+		button.textContent = "Selected";
+		setWalletState(
+			"Clipboard access was blocked. The report text is selected in the field below; press your browser's copy shortcut.",
+			"error",
+		);
 	}
 	setTimeout(() => {
 		button.textContent = original;

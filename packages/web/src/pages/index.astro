@@ -40,7 +40,7 @@ const VERDICTS = [
 		key: "skipped",
 		status: "SKIPPED" as const,
 		name: "Skipped",
-		text: "The check itself did not complete — an unreachable node, a malformed address, a harness fault. That is a failure of this tool, not of the contract, and the error is kept as evidence.",
+		text: "The check did not complete, or was deliberately not sent: an unreachable node, a malformed address, a harness fault, or a write held back because an earlier transaction's outcome is still pending. That is not a verdict about the contract, and the error or the pending hash is kept as evidence.",
 	},
 	{
 		key: "not-implemented",
@@ -61,7 +61,7 @@ const COVERS = [
 	},
 	{
 		name: "Reports you can use",
-		text: "A terminal report, a CHECKS.md, and JSON — with exit codes a CI pipeline can gate on: 0 conformant, 1 a finding, 2 no verdict reached.",
+		text: "A terminal report, a CHECKS.md, and JSON — with exit codes a CI pipeline can gate on: 0 conformant, 1 a finding, 2 evidence incomplete or the run could not finish.",
 	},
 ];
 
@@ -197,7 +197,7 @@ const readCommand = [
 				<p>
 					Run <code>soroban-guard</code> with <code>npx</code> on Node 24.
 					The terminal shows each verdict as the check finishes, then prints
-					the final report. <a href={`${REPO_URL}#cli-progress`}>See an example of CLI progress.</a>
+					the final report. <a href={`${REPO_URL}/blob/main/docs/usage.md#cli-progress`}>See an example of CLI progress.</a>
 				</p>
 				<div class="actions">
 					<a class="btn primary" href={NPM_URL}>View on npm</a>
@@ -231,8 +231,9 @@ const readCommand = [
 				{/* The command as text, always present and never hidden. */}
 				<pre class="code-out sr-only"><code>{TERMINAL_TEXT}</code></pre>
 				<p class="exits">
-					Exits <b>0</b> conformant · <b>1</b> a finding · <b>2</b> no verdict
-					reached — so a pipeline gates on the answer instead of parsing text.
+					Exits <b>0</b> conformant · <b>1</b> a finding · <b>2</b> evidence
+					incomplete or the run could not finish — so a pipeline gates on the
+					answer instead of parsing text.
 				</p>
 			</div>
 		</section>

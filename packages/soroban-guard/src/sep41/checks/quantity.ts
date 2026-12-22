@@ -11,17 +11,17 @@ import { errorText } from "../../core/error-text.ts";
 import { addressArg } from "../../core/invoke.ts";
 import type { Sep41Context } from "../context.ts";
 import {
+	classifyQuantityReading,
+	type QuantityReading,
+} from "../quantity-reading.ts";
+import {
 	callRead,
 	classifyStanding,
-	describeValue,
 	isDeclared,
 	isMissingAccount,
 } from "./shared.ts";
 
-export type QuantityRead =
-	| { readonly kind: "value"; readonly amount: bigint; readonly ledger: number }
-	| { readonly kind: "defect"; readonly detail: string; readonly error: string }
-	| { readonly kind: "no-answer"; readonly detail: string };
+export type QuantityRead = QuantityReading;
 
 /**
  * A read that may throw, settled into a value: one failed request becomes
@@ -67,60 +67,30 @@ async function readQuantity(
 	addresses: readonly string[],
 	minLedger: number | undefined,
 ): Promise<QuantityRead> {
-	const { outcome, ledger, fromArchive, stale } = await callRead(
+	const observation = await callRead(
 		ctx,
 		method,
 		addresses.map(addressArg),
 		minLedger,
 	);
-	// State from before the ledger the read had to reach is state that
-	// ledger's transactions may have changed: neither a baseline nor an
-	// after-state.
-	if (stale !== undefined) {
+	const { outcome } = observation;
+	const reading = classifyQuantityReading(method, noun, observation);
+	// A trap that is neither the asset's standing nor a missing account is
+	// the contract's own defect. The classifier leaves every trap as no
+	// answer because standing is a suite concern, not a read-shape one.
+	if (
+		reading.kind === "no-answer" &&
+		outcome.kind === "trapped" &&
+		!isMissingAccount(outcome) &&
+		classifyStanding(outcome) === null
+	) {
 		return {
-			kind: "no-answer",
-			detail: `the ${noun} could not be read at a current ledger: ${stale}`,
+			kind: "defect",
+			detail: `${method}() trapped`,
+			error: outcome.diagnostics,
 		};
 	}
-	// A restored answer is last-known state, and the write will bring the
-	// entry current — so an archived baseline would be differenced against a
-	// fresh after-read and the gap blamed on the contract.
-	if (fromArchive) {
-		return {
-			kind: "no-answer",
-			detail: `the ${noun} came from an archived entry, not current state`,
-		};
-	}
-	if (outcome.kind === "undecodable") {
-		return outcome.type === "scvI128"
-			? {
-					kind: "no-answer",
-					detail: `${method}() returned an i128 that could not be decoded: ${outcome.diagnostics}`,
-				}
-			: {
-					kind: "defect",
-					detail: `${method}() returned ${outcome.type}, expected an i128`,
-					error: outcome.diagnostics,
-				};
-	}
-	if (outcome.kind === "ok") {
-		// Same rule as the read checks: a u64 or i64 decodes to a bigint just
-		// like an i128 does, so the ScVal type is checked before the value is
-		// trusted as a premise or after-state. Void keeps its message below.
-		if (outcome.type !== "scvI128" && outcome.type !== "scvVoid") {
-			return {
-				kind: "defect",
-				detail: `${method}() returned ${outcome.type}, expected an i128`,
-				error: "",
-			};
-		}
-		if (typeof outcome.value !== "bigint") {
-			return {
-				kind: "defect",
-				detail: `${method}() returned ${describeValue(outcome.value)}, expected an i128`,
-				error: "",
-			};
-		}
+	if (reading.kind === "value" && reading.amount < 0n) {
 		// SEP-41 quantities are non-negative, and the read checks FAIL a
 		// negative one — both phases of a write must match that verdict.
 		//
@@ -131,43 +101,25 @@ async function readQuantity(
 		// the one that matters, so the rest say they cannot measure
 		// anything instead — which is the truth, and is what UNVERIFIABLE
 		// is for.
-		if (outcome.value < 0n) {
-			const detail = `${method}() returned ${outcome.value}, which is negative`;
-			if (ctx.soundness.firstNegative === undefined) {
-				ctx.soundness.firstNegative = detail;
-				return { kind: "defect", detail, error: "" };
-			}
-			// Naming the earlier reading only when it differs from this one:
-			// a holder read twice reports the same number both times, and
-			// "-1 ... (-1)" reads as a bug in the report rather than as the
-			// attribution it is meant to be.
-			const earlier =
-				ctx.soundness.firstNegative === detail
-					? ""
-					: ` (first seen as ${ctx.soundness.firstNegative})`;
-			return {
-				kind: "no-answer",
-				detail: `${detail}; this contract's accounting already went negative earlier in the run${earlier}, so nothing measured against it can be trusted`,
-			};
+		const detail = `${method}() returned ${reading.amount}, which is negative`;
+		if (ctx.soundness.firstNegative === undefined) {
+			ctx.soundness.firstNegative = detail;
+			return { kind: "defect", detail, error: "" };
 		}
-		return { kind: "value", amount: outcome.value, ledger };
+		// Naming the earlier reading only when it differs from this one:
+		// a holder read twice reports the same number both times, and
+		// "-1 ... (-1)" reads as a bug in the report rather than as the
+		// attribution it is meant to be.
+		const earlier =
+			ctx.soundness.firstNegative === detail
+				? ""
+				: ` (first seen as ${ctx.soundness.firstNegative})`;
+		return {
+			kind: "no-answer",
+			detail: `${detail}; this contract's accounting already went negative earlier in the run${earlier}, so nothing measured against it can be trusted`,
+		};
 	}
-	if (outcome.kind === "trapped") {
-		if (isMissingAccount(outcome)) {
-			return {
-				kind: "no-answer",
-				detail: `an account this ${noun} read needs does not exist on the network (${method}() reports "account entry is missing"); fund it before the run`,
-			};
-		}
-		return classifyStanding(outcome) === null
-			? {
-					kind: "defect",
-					detail: `${method}() trapped`,
-					error: outcome.diagnostics,
-				}
-			: { kind: "no-answer", detail: `a ${noun} could not be read` };
-	}
-	return { kind: "no-answer", detail: `a ${noun} could not be read` };
+	return reading;
 }
 
 export function readBalance(

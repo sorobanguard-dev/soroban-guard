@@ -13,6 +13,9 @@ import {
 } from "../../core/invoke.ts";
 import type { CheckResult } from "../../core/types.ts";
 import type { Sep41Context } from "../context.ts";
+import { describeValue, isMissingAccount } from "../quantity-reading.ts";
+
+export { describeValue, isMissingAccount };
 
 /** The identity fields a check declares once and stamps onto every result. */
 export type CheckMeta = Pick<
@@ -292,23 +295,6 @@ export function setupEvidence(
 export type StandingProblem = "no-trustline" | "not-authorized";
 
 /**
- * Whether a read trapped because the address has no account on the network.
- *
- * The Stellar Asset Contract answers `balance()` for such an address with
- * `Error(Contract, #6)` and the reason "account entry is missing", rather
- * than 0. The missing account is the run's setup, not the contract's
- * answer, so a read reports no reading instead of a defect. Matched on the
- * host's wording with the same fail-safe as `classifyStanding`: a match
- * only ever turns an accusation into "unknown". Reads only: write refusals
- * keep their own classification.
- */
-export function isMissingAccount(refusal: {
-	readonly reason?: string | undefined;
-}): boolean {
-	return /account entry is missing/i.test(refusal.reason ?? "");
-}
-
-/**
  * Why a call may have had no standing to succeed — or null when the outcome
  * is the contract's own behavior.
  *
@@ -381,31 +367,8 @@ export function isNativeAssetRefusal(refusal: {
  * shape and bigints keep their `n`, so a reader can tell 1 from 1n. Never
  * throws: a value that resists rendering still has to produce a report.
  */
-export function describeValue(value: unknown): string {
-	if (value === null) {
-		return "void";
-	}
-	if (typeof value === "bigint") {
-		return `${value}n`;
-	}
-	if (typeof value === "string") {
-		return JSON.stringify(value);
-	}
-	if (typeof value === "object") {
-		try {
-			return JSON.stringify(value, (_key, inner) =>
-				typeof inner === "bigint" ? `${inner}n` : inner,
-			);
-		} catch {
-			return Object.prototype.toString.call(value);
-		}
-	}
-	try {
-		return String(value);
-	} catch {
-		return typeof value;
-	}
-}
+// Implemented in `quantity-reading.ts` so browser-side balance reads share
+// the same rendering.
 
 /**
  * The balance a Stellar Asset Contract reports for the asset's own issuer.
