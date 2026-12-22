@@ -241,6 +241,21 @@ describe("balanceCheck", () => {
 		expect(result.evidence.error).toContain("trustline entry is missing");
 	});
 
+	// The same trap transfer reads as no answer must not FAIL here: one
+	// contract gets one answer per response in a run.
+	it("reports UNVERIFIABLE when the owner has no account on the network", async () => {
+		const result = await balanceCheck.run(
+			ctxWith(
+				stubServer(contractRefusal(6, "account entry is missing")),
+				null,
+				false,
+			),
+		);
+		expect(result.status).toBe("UNVERIFIABLE");
+		expect(result.actual).toContain("no account on this network");
+		expect(result.evidence.error).toContain("account entry is missing");
+	});
+
 	// The standing reason is the refusing event's own message. The same
 	// words in a log beside a refusal of the contract's own are not it.
 	it("FAILs a trap whose only mention of a trustline is a log", async () => {

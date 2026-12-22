@@ -20,6 +20,68 @@ log, not here.
 - `semver` is pinned to 7.8.6 through a workspace override, for
   GHSA-rfgr-cjwv-66j6 in the website's wallet dependency.
 
+### Fixed
+
+- `transfer_from-expired` reads the standing allowance before its setup
+  approval and approves an amount it can tell apart from it. A token that
+  ignores the approval now gets UNVERIFIABLE where it used to get a false
+  FAIL, as long as nothing else changes the allowance between the
+  standing read and the spend. A correct token still gets a verdict.
+- `transfer_from-expired` reports UNVERIFIABLE when its short-lived setup
+  approval lands, or is read back, after the grant's deadline. A refusal
+  of a grant the run never saw live used to count as a PASS.
+- `transfer_from`, `burn_from` and `transfer_from-expired` record a setup
+  approval that landed in `setupTxHash` and `setupLedger`, even when a
+  later read fails and the evidence carries only that receipt. JSON and
+  Markdown reports include the receipt on every row; the terminal text
+  report omits evidence for PASS rows.
+- Refusals record the ledger they were seen at, so a refusal can be placed
+  in time without a transaction hash: a refused confirmation carries
+  `confirmLedger` (the simulation ledger) with no `confirmTxHash`, and a
+  refused setup approval records the simulation ledger in `ledger`. An
+  expiry retry records its own observation's ledger and diagnostics.
+- Terminal control characters are stripped from plain CLI errors and the
+  spender-funding warning, so an RPC message cannot split lines or emit
+  escape sequences; JSON errors remain JSON-encoded.
+- The browser checker refuses a signature that does not say which account
+  signed, so a run cannot measure one account while another signs.
+- The CLI redacts secret keys and its RPC URL in a result's before and
+  after values too, where a check can quote an error.
+- A spender account that cannot be funded no longer stops the run. The
+  CLI warns, and the checks that need that account report it.
+- A balance read of an address with no account on the network, which the
+  Stellar Asset Contract refuses with "account entry is missing", reports
+  UNVERIFIABLE instead of FAIL, in `sep41-balance` and in every check that
+  reads a balance before or after a write.
+- The terminal report keeps a transaction hash on one line when it does
+  not fit beside the row, so it can be copied whole at 80 columns.
+- A proven balance or allowance mismatch, including the run's first
+  negative after-read, stays a FAIL when another after-read fails in the
+  same check; it used to become UNVERIFIABLE. This includes
+  `sep41-transfer-zero-amount` when the recipient's after-read throws and
+  the holder's balance moved.
+- `transfer_from` and `burn_from` read the balances and allowance again
+  after their setup approval, native XLM included, and report UNVERIFIABLE
+  with the setup receipt when the spend is no longer affordable, instead of
+  failing a correct refusal. A standing allowance that lapses, or cannot be
+  read again, before the spend is described as such rather than blamed on
+  an approval that was never sent.
+- A balance read that throws is named once in `sep41-transfer_from`,
+  `sep41-burn_from` and `sep41-transfer_from-unauthorized`, with the error
+  in the evidence, instead of repeating it as "(thrown: …)".
+- When `transfer_from-expired` sees a refused spend after the deadline but
+  `allowance()` still reports a positive amount, the PASS says so. SEP-41
+  says an expired entry should read as 0; the note does not change the
+  verdict.
+- A check that depends on a method the contract does not declare reports
+  UNVERIFIABLE without calling it; the missing method keeps its own
+  NOT_IMPLEMENTED row.
+- `supportsColor` no longer throws where there is no Node `process`, such
+  as in a browser.
+- `--help` says to unset both `OWNER_SECRET` and `SPENDER_SECRET` to disable
+  signed checks, and describes exit code 2 as incomplete evidence or a run
+  that could not finish.
+
 ## [0.5.3] — 2026-12-11
 
 ### Added

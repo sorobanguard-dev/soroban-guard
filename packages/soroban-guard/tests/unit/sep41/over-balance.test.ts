@@ -32,13 +32,20 @@ afterEach(() => {
 describe("overBalanceTransferCheck", () => {
 	// The whole point: refusing is correct, so it is the PASS.
 	it("PASSes when the contract refuses more than the holder owns", async () => {
-		const submit = stubSubmit(rejected("HostError: Error(Contract, #2)"));
+		const submit = stubSubmit({
+			kind: "rejected",
+			diagnostics: "HostError: Error(Contract, #2)",
+			reason: "HostError: Error(Contract, #2)",
+			settled: false,
+			simulationLedger: 327,
+		});
 		const result = await overBalanceTransferCheck.run(
 			writeCtx(sequencedServer([okResponse(100n), okResponse(5n)])),
 		);
 		expect(result.status).toBe("PASS");
 		expect(result.actual).toContain("a transfer of 101");
 		expect(result.actual).toContain("was refused");
+		expect(result.evidence.ledger).toBe(327);
 		expect(result.evidence.before).toEqual({ holder: "100", recipient: "5" });
 		// The refusal's own words are what justify a PASS on a check whose
 		// verdict *is* the refusal — without them a reader has a claim and

@@ -207,6 +207,48 @@ export const SETTLED_FAILURE_ACTUAL =
 	"the write reached the ledger and failed there rather than being refused by the contract; the cause is not recoverable from the response";
 
 /**
+ * Evidence for a refusal. A refusal has no transaction hash, so the ledger
+ * the simulation saw it at is what places it in time; it is recorded when
+ * the RPC reported one.
+ */
+export function refusalEvidence(
+	diagnostics: string,
+	simulationLedger?: number,
+): CheckResult["evidence"] {
+	return simulationLedger === undefined
+		? { error: diagnostics }
+		: { error: diagnostics, ledger: simulationLedger };
+}
+
+/** The receipt of a setup approval that landed. */
+export interface SetupReceipt {
+	readonly txHash: string;
+	readonly ledger: number;
+}
+
+/**
+ * A result reached after a setup approval landed, with that approval's
+ * receipt in `setupTxHash` and `setupLedger`. The result's own `txHash`
+ * and `ledger` keep describing the measured operation.
+ */
+export function withSetupReceipt(
+	result: CheckResult,
+	receipt: SetupReceipt | undefined,
+): CheckResult {
+	if (receipt === undefined || result.evidence.setupTxHash !== undefined) {
+		return result;
+	}
+	return {
+		...result,
+		evidence: {
+			...result.evidence,
+			setupTxHash: receipt.txHash,
+			setupLedger: receipt.ledger,
+		},
+	};
+}
+
+/**
  * Evidence for a setup step that did not produce something to assert on.
  *
  * A timeout that named its hash keeps it — the attempt may yet apply and a
@@ -236,14 +278,35 @@ export function setupEvidence(
 			`unhandled submission kind: ${(result as { kind: string }).kind}`,
 		);
 	}
+	const ledger = result.ledger ?? result.simulationLedger;
 	return {
 		error: result.diagnostics,
 		...(result.txHash === undefined ? {} : { txHash: result.txHash }),
-		...(result.ledger === undefined ? {} : { ledger: result.ledger }),
+		// A refusal thrown at simulation never became a transaction, so its
+		// ledger is the simulation's observation ledger. Recording it places
+		// the refusal in time.
+		...(ledger === undefined ? {} : { ledger }),
 	};
 }
 
 export type StandingProblem = "no-trustline" | "not-authorized";
+
+/**
+ * Whether a read trapped because the address has no account on the network.
+ *
+ * The Stellar Asset Contract answers `balance()` for such an address with
+ * `Error(Contract, #6)` and the reason "account entry is missing", rather
+ * than 0. The missing account is the run's setup, not the contract's
+ * answer, so a read reports no reading instead of a defect. Matched on the
+ * host's wording with the same fail-safe as `classifyStanding`: a match
+ * only ever turns an accusation into "unknown". Reads only: write refusals
+ * keep their own classification.
+ */
+export function isMissingAccount(refusal: {
+	readonly reason?: string | undefined;
+}): boolean {
+	return /account entry is missing/i.test(refusal.reason ?? "");
+}
 
 /**
  * Why a call may have had no standing to succeed — or null when the outcome

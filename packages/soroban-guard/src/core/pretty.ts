@@ -104,6 +104,9 @@ const UNASSESSED_SHOWN = 3;
 /** Characters of a row's text the compact report shows; --details shows all. */
 const COMPACT_TEXT_SHOWN = 240;
 
+/** Indent of a transaction hash moved to its own line. */
+const HASH_INDENT = 6;
+
 function clip(text: string, limit: number): string {
 	const points = Array.from(text);
 	return points.length <= limit
@@ -160,6 +163,27 @@ export function renderPretty(input: PrettyInput): string {
 		);
 	}
 
+	// A transaction hash is only useful if it can be copied whole. When it
+	// does not fit beside the row's indent, it goes on its own line closer
+	// to the margin. Only a terminal too narrow even for that falls back to
+	// cutting it.
+	function appendEvidence(line: string, indent: number) {
+		const hash = /^((?:\w+ )?tx): (\S+)$/.exec(line);
+		const label = hash?.[1];
+		const value = hash?.[2];
+		if (
+			label !== undefined &&
+			value !== undefined &&
+			displayWidth(value) > width - indent &&
+			displayWidth(value) <= width - HASH_INDENT
+		) {
+			appendDetail(`${label}:`, indent);
+			appendDetail(value, HASH_INDENT);
+			return;
+		}
+		appendDetail(line, indent);
+	}
+
 	function appendRows(
 		title: string,
 		rows: readonly CheckResult[],
@@ -201,7 +225,7 @@ export function renderPretty(input: PrettyInput): string {
 				for (const line of evidenceLines(result.evidence, {
 					includeError: false,
 				})) {
-					appendDetail(line, indent);
+					appendEvidence(line, indent);
 				}
 				// The cause of a SKIPPED row lives only here: its `actual` is the
 				// runner's generic "check did not complete".

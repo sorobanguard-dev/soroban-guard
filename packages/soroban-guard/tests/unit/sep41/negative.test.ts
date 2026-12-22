@@ -9,6 +9,7 @@ import {
 	sequencedServer,
 	settledFailure,
 	stubSubmit,
+	withFields,
 	writeCtx,
 } from "../fixtures.ts";
 
@@ -40,6 +41,21 @@ afterEach(() => {
 
 describe("unauthorizedTransferFromCheck", () => {
 	// The whole point: refusing is correct behaviour, so it is the PASS.
+	it("records the ledger the refusal was seen at", async () => {
+		stubSubmit(
+			withFields(rejected("HostError: Error(Contract, #4)"), {
+				simulationLedger: 4321,
+			}),
+		);
+		const result = await unauthorizedTransferFromCheck.run(
+			ctxWith(
+				sequencedServer([okResponse(0n), okResponse(100n), okResponse(5n)]),
+			),
+		);
+		expect(result.status).toBe("PASS");
+		expect(result.evidence.ledger).toBe(4321);
+	});
+
 	it("PASSes when the contract refuses a spend with no allowance", async () => {
 		stubSubmit(rejected("HostError: Error(Contract, #4)"));
 		const result = await unauthorizedTransferFromCheck.run(
@@ -178,6 +194,17 @@ describe("unauthorizedTransferFromCheck", () => {
 
 	// If the contract wrongly allows the spend, the unit lands on a key this
 	// process discards at exit. The FAIL would be right; the loss is real.
+	// A defect in one premise read is the contract's answer even when a
+	// later read throws: the throw is one missing observation, not a tool
+	// failure that discards the finding.
+	it("FAILs a defective allowance even when a later balance read throws", async () => {
+		const result = await unauthorizedTransferFromCheck.run(
+			ctxWith(sequencedServer([okResponse(-1n)])),
+		);
+		expect(result.status).toBe("FAIL");
+		expect(result.actual).toContain("negative");
+	});
+
 	it("is UNVERIFIABLE when the spender is a generated throwaway", async () => {
 		const submit = stubSubmit(rejected("refused"));
 		const ctx = ctxWith(sequencedServer([okResponse(0n)]));
@@ -265,5 +292,58 @@ describe("unauthorizedTransferFromCheck", () => {
 		});
 		expect(result.status).toBe("NOT_IMPLEMENTED");
 		expect(result.layer).toBe("interface");
+	});
+});
+
+/** A server whose read number `at` throws, the rest answered in order. */
+function throwingAt(
+	responses: Parameters<typeof sequencedServer>[0],
+	at: number,
+) {
+	const server = sequencedServer(responses);
+	const inner = server.simulateTransaction.bind(server);
+	let reads = 0;
+	vi.spyOn(server, "simulateTransaction").mockImplementation(async (tx) => {
+		reads += 1;
+		if (reads === at) {
+			throw new Error("Request failed: ECONNREFUSED");
+		}
+		return inner(tx);
+	});
+	return server;
+}
+
+const once = (text: string, part: string): number =>
+	text.split(part).length - 1;
+
+describe("unauthorizedTransferFromCheck with a thrown balance read", () => {
+	it("keeps the error when the recipient's read throws", async () => {
+		const result = await unauthorizedTransferFromCheck.run(
+			ctxWith(throwingAt([okResponse(0n), okResponse(100n)], 3)),
+		);
+		expect(result.status).toBe("UNVERIFIABLE");
+		expect(result.actual).toContain("recipient balance unreadable");
+		expect(once(result.actual, "ECONNREFUSED")).toBe(1);
+		expect(result.evidence.error).toContain("ECONNREFUSED");
+	});
+
+	it("keeps a sibling read's error beside a defective allowance", async () => {
+		const submit = stubSubmit(rejected("refused"));
+		const result = await unauthorizedTransferFromCheck.run(
+			ctxWith(throwingAt([okResponse(-1n), okResponse(5n)], 2)),
+		);
+		expect(result.status).toBe("FAIL");
+		expect(result.actual).toContain("negative");
+		expect(result.evidence.error).toContain("ECONNREFUSED");
+		expect(submit).not.toHaveBeenCalled();
+	});
+
+	it("names the error once when the holder's read throws", async () => {
+		const result = await unauthorizedTransferFromCheck.run(
+			ctxWith(throwingAt([okResponse(0n), okResponse(5n)], 2)),
+		);
+		expect(result.status).toBe("UNVERIFIABLE");
+		expect(once(result.actual, "ECONNREFUSED")).toBe(1);
+		expect(result.evidence.error).toContain("ECONNREFUSED");
 	});
 });

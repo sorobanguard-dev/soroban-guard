@@ -6,7 +6,6 @@ import {
 	contractRefusal,
 	OWNER,
 	okResponse,
-	rejected,
 	SPENDER,
 	sequencedServer,
 	settledFailure,
@@ -32,13 +31,20 @@ afterEach(() => {
 describe("negativeAmountTransferCheck", () => {
 	// Reads: holder, then recipient.
 	it("PASSes when the contract refuses a negative amount", async () => {
-		const submit = stubSubmit(rejected("HostError: Error(Contract, #3)"));
+		const submit = stubSubmit({
+			kind: "rejected",
+			diagnostics: "HostError: Error(Contract, #3)",
+			reason: "HostError: Error(Contract, #3)",
+			settled: false,
+			simulationLedger: 324,
+		});
 		const result = await negativeAmountTransferCheck.run(
 			writeCtx(sequencedServer([okResponse(100n), okResponse(5n)])),
 		);
 		expect(result.status).toBe("PASS");
 		expect(result.actual).toContain("-1");
 		expect(result.actual).toContain("refused");
+		expect(result.evidence.ledger).toBe(324);
 		// The premise both balances were read for: a refusal against an
 		// unchecked counterparty could be standing, not a sign check.
 		expect(result.evidence.before).toEqual({
@@ -231,12 +237,19 @@ describe("negativeAmountTransferCheck", () => {
 	});
 
 	it("is UNVERIFIABLE when the refusal is the asset's trustline policy", async () => {
-		stubSubmit(rejected("trustline entry is missing for account G..."));
+		stubSubmit({
+			kind: "rejected",
+			diagnostics: "trustline entry is missing for account G...",
+			reason: "trustline entry is missing for account G...",
+			settled: false,
+			simulationLedger: 325,
+		});
 		const result = await negativeAmountTransferCheck.run(
 			writeCtx(sequencedServer([okResponse(100n), okResponse(5n)])),
 		);
 		expect(result.status).toBe("UNVERIFIABLE");
 		expect(result.actual).toContain("trustline policy");
+		expect(result.evidence.ledger).toBe(325);
 	});
 
 	it("is UNVERIFIABLE on a timeout, carrying the hash", async () => {

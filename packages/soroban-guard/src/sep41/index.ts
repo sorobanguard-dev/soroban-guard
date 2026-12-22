@@ -142,11 +142,11 @@ export const sep41Suite: Suite<Sep41Context> = {
 		guardWriteCheck(burnCheck),
 		guardWriteCheck(burnFromCheck),
 		// Last: the only check that waits on wall-clock time. It approves a
-		// grant built to lapse, waits ~10s for the ledger to pass it, then
-		// spends — so running it earlier would delay every verdict behind it
-		// for a question none of them depend on. Its own allowance is
-		// deliberately unregistered, so it cannot disturb the _from checks
-		// above either.
+		// grant built to lapse, waits for its six ledgers to pass (about half
+		// a minute), then spends — so running it earlier would delay every
+		// verdict behind it for a question none of them depend on. Its own
+		// allowance is deliberately unregistered, so it cannot disturb the
+		// _from checks above either.
 		guardWriteCheck(expiredAllowanceCheck),
 	],
 };

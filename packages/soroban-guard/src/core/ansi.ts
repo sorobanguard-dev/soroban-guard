@@ -197,8 +197,10 @@ export function supportsColor(stream: {
 	hasColors?: () => boolean;
 }): boolean {
 	// Present means off, even empty: that is the NO_COLOR standard, and an
-	// empty export (`NO_COLOR= command`) is the common way to set it.
-	if (process.env.NO_COLOR !== undefined) {
+	// empty export (`NO_COLOR= command`) is the common way to set it. A
+	// browser has no `process` at all, and that is not an error: it just has
+	// no environment preference to honour.
+	if (typeof process !== "undefined" && process.env?.NO_COLOR !== undefined) {
 		return false;
 	}
 	if (stream.isTTY !== true) {

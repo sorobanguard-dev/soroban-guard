@@ -1,3 +1,4 @@
+import { Asset, Networks } from "@stellar/stellar-sdk";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import * as invoke from "../../../src/core/invoke.ts";
 import { grantKey } from "../../../src/sep41/checks/approve.ts";
@@ -8,11 +9,13 @@ import {
 	OWNER,
 	okResponse,
 	rejected,
+	restoreResponse,
 	SPENDER,
 	sequencedServer,
 	settledFailure,
 	signerFor,
 	stubSubmit,
+	withFields,
 	writeCtx,
 } from "../fixtures.ts";
 
@@ -30,6 +33,84 @@ afterEach(() => {
 });
 
 describe("transferFromCheck", () => {
+	// The setup approval landed, so its receipt is evidence even when the
+	// read after it fails: a reader must be able to find that transaction.
+	it("keeps the setup approval's receipt when the allowance read after it fails", async () => {
+		stubSubmit(APPLIED);
+		const result = await transferFromCheck.run(
+			writeCtx(
+				sequencedServer([
+					okResponse(100n),
+					okResponse(0n),
+					okResponse(0n),
+					okResponse(100n),
+					okResponse(0n),
+				]),
+			),
+		);
+		expect(result.status).toBe("UNVERIFIABLE");
+		expect(result.actual).toContain("setup approval applied");
+		expect(result.evidence.setupTxHash).toBe(APPLIED.txHash);
+	});
+
+	// A read can also come back with no answer (archived state) rather
+	// than throw. The result still points at the approval that landed.
+	// Anything that throws after the setup approval, such as preparing the
+	// spend, still leaves the approval on record. The result stays SKIPPED,
+	// as the runner would report it.
+	it("keeps the setup approval's receipt when sending the spend throws", async () => {
+		vi.spyOn(invoke, "submitWrite")
+			.mockResolvedValueOnce(APPLIED)
+			.mockRejectedValueOnce(new Error("rpc down"));
+		const result = await transferFromCheck.run(
+			writeCtx(
+				sequencedServer([
+					okResponse(100n),
+					okResponse(0n),
+					okResponse(0n),
+					okResponse(100n),
+					okResponse(1n),
+					okResponse(1n),
+					okResponse(0n),
+				]),
+			),
+		);
+		expect(result.status).toBe("SKIPPED");
+		expect(result.evidence.error).toContain("rpc down");
+		expect(result.evidence.setupTxHash).toBe(APPLIED.txHash);
+		expect(result.evidence.setupLedger).toBe(APPLIED.ledger);
+	});
+
+	it("keeps the setup approval's receipt when the read after it returns no answer", async () => {
+		stubSubmit(APPLIED);
+		const result = await transferFromCheck.run(
+			writeCtx(
+				sequencedServer([
+					okResponse(100n),
+					okResponse(0n),
+					okResponse(0n),
+					restoreResponse(),
+				]),
+			),
+		);
+		expect(result.status).toBe("UNVERIFIABLE");
+		expect(result.evidence.setupTxHash).toBe(APPLIED.txHash);
+		expect(result.evidence.setupLedger).toBe(APPLIED.ledger);
+	});
+
+	it("keeps the setup approval's receipt when the read after it fails", async () => {
+		stubSubmit(APPLIED);
+		const result = await transferFromCheck.run(
+			writeCtx(
+				sequencedServer([okResponse(100n), okResponse(0n), okResponse(0n)]),
+			),
+		);
+		expect(result.status).toBe("UNVERIFIABLE");
+		expect(result.actual).toContain("setup approval applied");
+		expect(result.evidence.setupTxHash).toBe(APPLIED.txHash);
+		expect(result.evidence.setupLedger).toBe(APPLIED.ledger);
+	});
+
 	// Reads: owner, spender, seed-allowance, holder re-read after the setup
 	// submit, post-approval allowance, then after the write: owner,
 	// spender, allowance.
@@ -42,6 +123,7 @@ describe("transferFromCheck", () => {
 					okResponse(5n),
 					okResponse(0n),
 					okResponse(100n),
+					okResponse(5n),
 					okResponse(1n),
 					okResponse(99n),
 					okResponse(6n),
@@ -65,6 +147,7 @@ describe("transferFromCheck", () => {
 					okResponse(5n),
 					okResponse(0n),
 					okResponse(99999n),
+					okResponse(5n),
 					okResponse(1n),
 					okResponse(99998n),
 					okResponse(6n),
@@ -110,6 +193,7 @@ describe("transferFromCheck", () => {
 					okResponse(5n),
 					okResponse(0n),
 					okResponse(100n),
+					okResponse(5n),
 					okResponse(1n),
 					okResponse(99n),
 					okResponse(6n),
@@ -133,6 +217,7 @@ describe("transferFromCheck", () => {
 					okResponse(5n),
 					okResponse(0n),
 					okResponse(100n),
+					okResponse(5n),
 					okResponse(1n),
 					okResponse(99n),
 					okResponse(5n),
@@ -142,6 +227,166 @@ describe("transferFromCheck", () => {
 		);
 		expect(result.status).toBe("FAIL");
 		expect(result.actual).toContain("recipient 0, expected +1");
+	});
+
+	// A proven mismatch survives an unreadable sibling: the holder did not
+	// move although a transfer_from was submitted.
+	it("FAILs an unchanged holder even when the allowance read throws", async () => {
+		stubSubmit(APPLIED);
+		const result = await transferFromCheck.run(
+			writeCtx(
+				sequencedServer([
+					okResponse(100n),
+					okResponse(5n),
+					// Sufficient standing allowance, so setup is skipped.
+					okResponse(5n),
+					okResponse(5n),
+					okResponse(100n),
+					okResponse(6n),
+					// The allowance after the write throws: stub exhausted.
+				]),
+			),
+		);
+		expect(result.status).toBe("FAIL");
+		expect(result.actual).toContain("holder 0, expected -1");
+	});
+
+	// The holder can be drained between the setup approval and the spend.
+	// The premise is then gone, so the check reports UNVERIFIABLE with the
+	// setup's receipt instead of FAILing a refusal it knew was unaffordable.
+	it("is UNVERIFIABLE when the holder is drained during the setup approval", async () => {
+		stubSubmit(APPLIED);
+		const result = await transferFromCheck.run(
+			writeCtx(
+				sequencedServer([
+					okResponse(10n),
+					okResponse(5n),
+					okResponse(0n),
+					okResponse(0n),
+					okResponse(5n),
+				]),
+			),
+		);
+		expect(result.status).toBe("UNVERIFIABLE");
+		expect(result.actual).toContain("nothing to transfer");
+		expect(result.evidence.setupTxHash).toBe(APPLIED.txHash);
+	});
+
+	// Native XLM measures the spend from settled metadata, but the premise
+	// still has to hold after setup: a holder the approval left with nothing
+	// cannot be blamed for refusing.
+	it("rechecks the holder's funds after setup on native XLM", async () => {
+		vi.spyOn(invoke, "submitWrite")
+			.mockResolvedValueOnce(APPLIED)
+			.mockResolvedValueOnce(rejected("HostError: Error(Contract, #10)"));
+		const ctx = {
+			...writeCtx(
+				sequencedServer([
+					okResponse(10n), // holder before
+					okResponse(5n), // spender before
+					okResponse(0n), // allowance: setup needed
+					okResponse(0n), // holder after setup: drained
+					okResponse(5n), // spender after setup
+					okResponse(1n), // allowance after setup
+				]),
+			),
+			contractId: Asset.native().contractId(Networks.TESTNET),
+		};
+		const result = await transferFromCheck.run(ctx);
+		expect(result.status).toBe("UNVERIFIABLE");
+		expect(result.actual).toContain("nothing to transfer");
+		expect(result.evidence.setupTxHash).toBe(APPLIED.txHash);
+	});
+
+	// Without approve() in the spec no grant can be made, so the check must
+	// stop before it sends one: a blind call would probe a member the spec
+	// says is absent.
+	it("sends no approval when the spec declares no approve()", async () => {
+		const submit = stubSubmit(APPLIED);
+		const result = await transferFromCheck.run({
+			...writeCtx(
+				sequencedServer([okResponse(100n), okResponse(5n), okResponse(0n)]),
+			),
+			specFunctions: ["balance", "allowance", "transfer_from"],
+		});
+		expect(result.status).toBe("UNVERIFIABLE");
+		expect(result.actual).toContain("declares no approve()");
+		expect(submit).not.toHaveBeenCalled();
+	});
+
+	// A sufficient standing grant needs no approve(), so its absence from
+	// the spec does not stop the spend.
+	it("spends a standing grant when the spec declares no approve()", async () => {
+		const submit = stubSubmit(APPLIED);
+		await transferFromCheck.run({
+			...writeCtx(
+				sequencedServer([
+					okResponse(100n),
+					okResponse(5n),
+					okResponse(1n),
+					okResponse(1n),
+				]),
+			),
+			specFunctions: ["balance", "allowance", "transfer_from"],
+		});
+		expect(submit).toHaveBeenCalledOnce();
+		expect(submit.mock.calls[0]?.[1].method).toBe("transfer_from");
+	});
+
+	// A standing grant needed no approval, so a read that fails before the
+	// spend is not "after the setup approval": no such transaction exists.
+	it("names no setup approval when a standing allowance cannot be re-read", async () => {
+		const submit = stubSubmit(APPLIED);
+		let reads = 0;
+		const server = sequencedServer([
+			okResponse(100n),
+			okResponse(5n),
+			okResponse(1n),
+		]);
+		const inner = server.simulateTransaction.bind(server);
+		vi.spyOn(server, "simulateTransaction").mockImplementation(async (tx) => {
+			reads += 1;
+			if (reads === 4) {
+				throw new Error("Request failed: ECONNREFUSED");
+			}
+			return inner(tx);
+		});
+		const result = await transferFromCheck.run(writeCtx(server));
+		expect(result.status).toBe("UNVERIFIABLE");
+		expect(result.actual).not.toContain("setup approval");
+		expect(result.actual).toContain("standing allowance");
+		expect(result.evidence.error).toContain("ECONNREFUSED");
+		expect(submit).not.toHaveBeenCalled();
+	});
+
+	// Two allowance reads disagreeing are described as what was seen: a
+	// standing grant can lapse, and allowance() cannot show its deadline.
+	// Blaming the approval would send a reader to a transaction that never
+	// existed.
+	it("does not blame approve for a standing allowance that lapsed", async () => {
+		stubSubmit(APPLIED);
+		const result = await transferFromCheck.run(
+			writeCtx(
+				sequencedServer([
+					okResponse(100n),
+					okResponse(5n),
+					okResponse(1n),
+					okResponse(0n),
+				]),
+			),
+		);
+		expect(result.status).toBe("UNVERIFIABLE");
+		expect(result.actual).toContain("may have expired");
+		expect(result.actual).not.toContain("approve is not honouring");
+	});
+
+	it("reports a missing balance() as no premise instead of calling it", async () => {
+		const result = await transferFromCheck.run({
+			...writeCtx(sequencedServer([])),
+			specFunctions: ["transfer_from", "allowance", "approve"],
+		});
+		expect(result.status).toBe("UNVERIFIABLE");
+		expect(result.actual).toContain("declares no balance()");
 	});
 
 	it("is UNVERIFIABLE without the spender's key", async () => {
@@ -170,6 +415,26 @@ describe("transferFromCheck", () => {
 	// never watched it land and cannot see its expiry — allowance() returns
 	// the amount alone. A refusal there may be an expired grant, so it is
 	// not evidence against the contract.
+	it("records the ledger of a refusal against a standing allowance", async () => {
+		stubSubmit(
+			withFields(rejected("HostError: Error(Contract, #4)"), {
+				simulationLedger: 4321,
+			}),
+		);
+		const result = await transferFromCheck.run(
+			writeCtx(
+				sequencedServer([
+					okResponse(100n),
+					okResponse(5n),
+					okResponse(50n),
+					okResponse(50n),
+				]),
+			),
+		);
+		expect(result.status).toBe("UNVERIFIABLE");
+		expect(result.evidence.ledger).toBe(4321);
+	});
+
 	it("is UNVERIFIABLE when a standing allowance is refused", async () => {
 		const submit = stubSubmit(rejected("HostError: Error(Contract, #4)"));
 		const result = await transferFromCheck.run(
@@ -205,6 +470,7 @@ describe("transferFromCheck", () => {
 					// Insufficient, so the suite seeds the allowance itself.
 					okResponse(0n),
 					okResponse(100n),
+					okResponse(5n),
 					okResponse(1n),
 				]),
 			),
@@ -359,5 +625,86 @@ describe("transferFromCheck", () => {
 		});
 		expect(result.status).toBe("NOT_IMPLEMENTED");
 		expect(result.layer).toBe("interface");
+	});
+});
+
+/** A server whose read number `at` throws, the rest answered in order. */
+function throwingAt(
+	responses: Parameters<typeof sequencedServer>[0],
+	at: number,
+) {
+	const server = sequencedServer(responses);
+	const inner = server.simulateTransaction.bind(server);
+	let reads = 0;
+	vi.spyOn(server, "simulateTransaction").mockImplementation(async (tx) => {
+		reads += 1;
+		if (reads === at) {
+			throw new Error("Request failed: ECONNREFUSED");
+		}
+		return inner(tx);
+	});
+	return server;
+}
+
+const once = (text: string, part: string): number =>
+	text.split(part).length - 1;
+
+// A thrown read's text is its no-answer detail, so the verdict names it
+// once and the evidence keeps it, rather than repeating it as "(thrown: …)".
+describe("transferFromCheck with a thrown balance read", () => {
+	it("names the error once when a before read throws", async () => {
+		const result = await transferFromCheck.run(
+			writeCtx(throwingAt([okResponse(5n)], 1)),
+		);
+		expect(result.status).toBe("UNVERIFIABLE");
+		expect(once(result.actual, "ECONNREFUSED")).toBe(1);
+		expect(result.evidence.error).toContain("ECONNREFUSED");
+	});
+
+	it("names the error once when a read after the setup approval throws", async () => {
+		stubSubmit(APPLIED);
+		const result = await transferFromCheck.run(
+			writeCtx(
+				throwingAt(
+					[okResponse(100n), okResponse(5n), okResponse(0n), okResponse(5n)],
+					4,
+				),
+			),
+		);
+		expect(result.status).toBe("UNVERIFIABLE");
+		expect(result.actual).toContain("cannot be read afterwards");
+		expect(once(result.actual, "ECONNREFUSED")).toBe(1);
+		expect(result.evidence.error).toContain("ECONNREFUSED");
+	});
+});
+
+// The regression the drained-holder guard prevents: a correct refusal of an
+// unaffordable spend used to be blamed on the contract. With the guard the
+// spend is never sent.
+describe("transferFromCheck when the setup approval drains the holder", () => {
+	it("does not send or blame a spend the holder can no longer afford", async () => {
+		const submit = vi
+			.spyOn(invoke, "submitWrite")
+			.mockResolvedValueOnce(APPLIED)
+			.mockResolvedValueOnce(rejected("HostError: Error(Contract, #10)"));
+		const result = await transferFromCheck.run(
+			writeCtx(
+				sequencedServer([
+					okResponse(10n), // holder before
+					okResponse(5n), // spender before
+					okResponse(0n), // allowance: setup needed
+					okResponse(0n), // holder after setup: drained
+					okResponse(5n), // spender after setup
+					okResponse(1n), // allowance after setup
+					okResponse(0n),
+					okResponse(5n),
+					okResponse(1n),
+				]),
+			),
+		);
+		expect(result.status).toBe("UNVERIFIABLE");
+		expect(result.actual).toContain("after the setup approval");
+		expect(result.evidence.setupTxHash).toBe(APPLIED.txHash);
+		expect(submit).toHaveBeenCalledOnce();
 	});
 });
