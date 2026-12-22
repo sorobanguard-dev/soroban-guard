@@ -59,6 +59,14 @@ jobs:
       # The site is a workspace package too; a broken Astro build must fail
       # here rather than at deploy time.
       - run: pnpm --filter @soroban-guard/web build
+      # The page script is tested against stand-in elements; this parses
+      # the built /run HTML for the ids and attributes it looks up, which
+      # only exist once the site has been built above. The flag is what
+      # tells the test the build beside it is fresh, so the ordinary test
+      # run above skips it instead of reading whatever dist/ holds.
+      - env:
+          SOROBAN_GUARD_BUILT: "1"
+        run: pnpm --filter @soroban-guard/web exec vitest run tests/built-run.test.ts
 
   # A clone runs the TypeScript sources; npm users run the compiled
   # `dist/`, from inside node_modules where Node does not strip types. The

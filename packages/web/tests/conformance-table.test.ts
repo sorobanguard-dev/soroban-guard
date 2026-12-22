@@ -68,6 +68,18 @@ describe("conformance table", () => {
 	});
 });
 
+describe("fromReport keeps a write's transactions", () => {
+	it("carries the transaction and the confirming approval's transaction", () => {
+		const recorded = set.results.find(
+			(result) => result.evidence?.confirmTxHash !== undefined,
+		);
+		expect(recorded).toBeDefined();
+		const cell = fromReport(COLUMN, set).cells[recorded?.id ?? ""];
+		expect(cell?.txHash).toBe(recorded?.evidence?.txHash);
+		expect(cell?.confirmTxHash).toBe(recorded?.evidence?.confirmTxHash);
+	});
+});
+
 describe("fromReport refuses a report it could misstate", () => {
 	it("a report for a different contract", () => {
 		expect(() =>
@@ -101,6 +113,19 @@ describe("fromReport refuses a report it could misstate", () => {
 			/summary that disagrees with its own rows/,
 		);
 	});
+
+	it.each(["skipped", "notImplemented"] as const)(
+		"a summary that disagrees on %s",
+		(field) => {
+			const lying = {
+				...set,
+				summary: { ...set.summary, [field]: set.summary[field] + 1 },
+			};
+			expect(() => fromReport(COLUMN, lying)).toThrow(
+				/summary that disagrees with its own rows/,
+			);
+		},
+	);
 
 	it("an exit code its rows do not give", () => {
 		const edited = { ...set, exitCode: set.exitCode === 0 ? 1 : 0 };

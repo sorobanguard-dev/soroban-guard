@@ -63,13 +63,18 @@ interface Report {
 		readonly pass: number;
 		readonly fail: number;
 		readonly unverifiable: number;
+		readonly skipped: number;
+		readonly notImplemented: number;
 	};
 	readonly results: readonly {
 		readonly id: string;
 		readonly status: string;
 		readonly requirement: string;
 		readonly actual: string;
-		readonly evidence?: { readonly txHash?: string };
+		readonly evidence?: {
+			readonly txHash?: string;
+			readonly confirmTxHash?: string;
+		};
 	}[];
 }
 
@@ -79,6 +84,8 @@ export interface Cell {
 	readonly actual: string;
 	/** The settled transaction behind a write, when the check made one. */
 	readonly txHash?: string;
+	/** The second transaction a check used to confirm its first write. */
+	readonly confirmTxHash?: string;
 }
 
 export interface ConformanceRun {
@@ -101,6 +108,8 @@ export interface ConformanceRun {
 	readonly pass: number;
 	readonly fail: number;
 	readonly unverifiable: number;
+	readonly skipped: number;
+	readonly notImplemented: number;
 	readonly cells: Readonly<Record<string, Cell>>;
 }
 
@@ -138,10 +147,12 @@ export function fromReport(
 			fail(`reports ${result.id} twice`);
 		}
 		const txHash = result.evidence?.txHash;
+		const confirmTxHash = result.evidence?.confirmTxHash;
 		cells[result.id] = {
 			status: result.status as CheckStatus,
 			actual: result.actual,
 			...(txHash === undefined ? {} : { txHash }),
+			...(confirmTxHash === undefined ? {} : { confirmTxHash }),
 		};
 	}
 	const ids = Object.keys(cells);
@@ -158,13 +169,17 @@ export function fromReport(
 		pass: count("PASS"),
 		fail: count("FAIL"),
 		unverifiable: count("UNVERIFIABLE"),
+		skipped: count("SKIPPED"),
+		notImplemented: count("NOT_IMPLEMENTED"),
 	};
 	const { summary } = report;
 	if (
 		summary.total !== ids.length ||
 		summary.pass !== tally.pass ||
 		summary.fail !== tally.fail ||
-		summary.unverifiable !== tally.unverifiable
+		summary.unverifiable !== tally.unverifiable ||
+		summary.skipped !== tally.skipped ||
+		summary.notImplemented !== tally.notImplemented
 	) {
 		fail("has a summary that disagrees with its own rows");
 	}
